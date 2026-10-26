@@ -321,7 +321,7 @@ summary{font:600 21px var(--num);cursor:pointer}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VERSION = '13';
+const APP_VERSION = '14';
 
 /* ---------- Utilitaires ---------- */
 const LS = {
@@ -349,6 +349,19 @@ const round25 = (x, down) => (down ? Math.floor : Math.round)(x / 2.5) * 2.5;
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + z(s % 60); };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/* Exercices à assistance (gravitron) : la charge notée aide. Charge réelle = poids de corps − assistance. */
+const isAss = id => !!(EX(id) && EX(id).assistance);
+let bwCache = { k: '', pz: [] };
+function BW(date) {
+  const k = (H.poids || []).length + ':' + ((H.poids || []).slice(-1)[0] || {}).date;
+  if (bwCache.k !== k) bwCache = { k, pz: (H.poids || []).filter(p => p.poids_kg > 0).sort((a, b) => a.date < b.date ? -1 : 1) };
+  const pz = bwCache.pz;
+  if (!pz.length) return (P && P.meta && P.meta.poids_kg) || 90;
+  const before = pz.filter(p => !date || p.date <= date); return (before.length ? before[before.length - 1] : pz[0]).poids_kg;
+}
+const L = r => isAss(r.exercice_id) ? Math.max(0, BW(r.date) - r.charge_kg) : r.charge_kg;
+const toEff = (id, c, date) => isAss(id) ? Math.max(0, BW(date) - c) : c;
+const fromEff = (id, e, date) => isAss(id) ? Math.max(0, round25(BW(date) - e)) : e;
 const e1rm = (c, r) => (c > 0 && r >= 1 && r <= 20) ? c * (1 + r / 30) : null;
 const num = v => (v === '' || v === null || v === undefined) ? null : Number(v);
 const bool = v => v === true || v === 'TRUE' || v === 'true' || v === 1;
@@ -485,7 +498,7 @@ function regression() {
   if (LS.get('deload-dismiss', 0) === ns.week) return null;
   const ids = [...new Set(H.series.filter(r => r.type === 'normale' && r.phase === W.phase && !r.decharge && EX(r.exercice_id).type === 'gros').map(r => r.exercice_id))];
   const down = ids.filter(id => {
-    const by = {}; workSets(id).filter(r => r.phase === W.phase && !r.decharge).forEach(r => { const e = e1rm(r.charge_kg, r.reps); if (e) by[r.date] = Math.max(by[r.date] || 0, e); });
+    const by = {}; workSets(id).filter(r => r.phase === W.phase && !r.decharge).forEach(r => { const e = e1rm(L(r), r.reps); if (e) by[r.date] = Math.max(by[r.date] || 0, e); });
     const v = Object.keys(by).sort().map(d => by[d]); if (v.length < 3) return false;
     const best = Math.max(...v.slice(0, -2));
     return v[v.length - 1] < best * 0.97 && v[v.length - 2] < best * 0.97;
@@ -585,7 +598,7 @@ function lastTimeLabel(id) {
   if (ex.mesure === 'temps') return `Dernière fois (${fmtDate(lt.date)}) : ${lt.rows.map(r => r.duree_s + ' s').join(', ')}`;
   const same = lt.rows.every(r => r.charge_kg === lt.rows[0].charge_kg);
   const txt = same ? `${fmtNum(lt.rows[0].charge_kg)} kg × ${lt.rows.map(r => r.reps).join(', ')}` : lt.rows.map(r => `${fmtNum(r.charge_kg)} × ${r.reps}`).join(', ');
-  return `Dernière fois (${fmtDate(lt.date)}) : ${txt}`;
+  return `Dernière fois (${fmtDate(lt.date)}) : ${txt}${isAss(id) ? ' d’assistance' : ''}`;
 }
 function target(id, s, p) {
   if (EX(id).mesure === 'temps') return null;
@@ -596,40 +609,45 @@ function target(id, s, p) {
   if (inPhase.length) {
     const d = inPhase.reduce((m, r) => r.date > m ? r.date : m, '');
     const last = inPhase.filter(r => r.date === d);
-    const ch = Math.max(...last.map(r => r.charge_kg));
     const grind = (s.rir ?? 0) >= 2 && last.some(r => r.rpe >= 10);
     const ok = last.every(r => r.reps >= (r.reps_max || p.reps_max)) && !grind;
-    base = ch > 0 && ok ? ch + step : ch;
+    if (isAss(id)) { const ch = Math.min(...last.map(r => r.charge_kg)); base = ok ? Math.max(0, ch - step) : ch; }
+    else { const ch = Math.max(...last.map(r => r.charge_kg)); base = ch > 0 && ok ? ch + step : ch; }
   } else {
-    const best = Math.max(0, ...hist.map(r => e1rm(r.charge_kg, r.reps) || 0));
+    const best = Math.max(0, ...hist.map(r => e1rm(L(r), r.reps) || 0));
     if (!best) return lastTime(id).rows[0].charge_kg;
-    base = round25(best / (1 + ((p.reps_max || 10) + (s.rir ?? 2)) / 30), true);
+    const effT = best / (1 + ((p.reps_max || 10) + (s.rir ?? 2)) / 30);
+    base = isAss(id) ? fromEff(id, effT, todayISO()) : round25(effT, true);
   }
-  if (s.decharge) { const ref = dechargeRef(id, s); return round25((ref || base) * 0.9); }
+  if (s.decharge) return deloadOf(id, s, dechargeRef(id, s) ?? base);
   return base;
 }
 /* Décharge : −10 % sur la meilleure charge de travail réellement soulevée dans la phase */
 function dechargeRef(id, s) {
-  const rows = workSets(id).filter(r => r.phase === s.phase && !r.decharge && r.charge_kg > 0);
-  return rows.length ? Math.max(...rows.map(r => r.charge_kg)) : null;
+  const rows = workSets(id).filter(r => r.phase === s.phase && !r.decharge && (r.charge_kg > 0 || isAss(id)));
+  if (!rows.length) return null;
+  return isAss(id) ? Math.min(...rows.map(r => r.charge_kg)) : Math.max(...rows.map(r => r.charge_kg));
 }
+/* −10 % de charge réelle ; pour une assistance, ça veut dire plus d'assistance */
+const deloadOf = (id, s, ref) => isAss(id) ? fromEff(id, toEff(id, ref, todayISO()) * 0.9, todayISO()) : round25(ref * 0.9);
 /* Record de reps : meilleure charge jamais tenue pour AU MOINS ce nombre de reps.
    100 kg × 11 n'est pas un record si tu as déjà fait 100 kg × 15. */
-function recordVs(prev, c, r) {
-  const rows = prev.filter(x => x.charge_kg > 0); if (!rows.length || !(c > 0)) return { repRec: false, e1Rec: false };
-  const atLeast = rows.filter(x => x.reps >= r), prevBest = atLeast.length ? Math.max(...atLeast.map(x => x.charge_kg)) : null;
-  const best = Math.max(0, ...rows.map(x => e1rm(x.charge_kg, x.reps) || 0)), e = e1rm(c, r) || 0;
-  return { repRec: prevBest !== null && c > prevBest, prevBest, e1Rec: best > 0 && e > best + 0.01, e };
+function recordVs(prev, c, r, id) {
+  const m = id && isAss(id) ? 1 : 0; /* assistance : ignorer les écarts dus au seul poids de corps (< 1 kg) */
+  const rows = prev.filter(x => L(x) > 0); if (!rows.length || !(c > 0)) return { repRec: false, e1Rec: false };
+  const atLeast = rows.filter(x => x.reps >= r), prevBest = atLeast.length ? Math.max(...atLeast.map(L)) : null;
+  const best = Math.max(0, ...rows.map(x => e1rm(L(x), x.reps) || 0)), e = e1rm(c, r) || 0;
+  return { repRec: prevBest !== null && c > prevBest + m, prevBest, e1Rec: best > 0 && e > best + 0.01 + m * 1.3, e };
 }
 function records(id) {
-  const rows = workSets(id).filter(x => x.charge_kg > 0), byReps = {};
-  [...new Set(rows.map(x => x.reps))].filter(n => n >= 1).forEach(n => { byReps[n] = Math.max(...rows.filter(x => x.reps >= n).map(x => x.charge_kg)); });
-  return { byReps, best: Math.max(0, ...rows.map(x => e1rm(x.charge_kg, x.reps) || 0)) };
+  const rows = workSets(id).filter(x => L(x) > 0), byReps = {};
+  [...new Set(rows.map(x => x.reps))].filter(n => n >= 1).forEach(n => { byReps[n] = Math.round(Math.max(...rows.filter(x => x.reps >= n).map(L)) * 10) / 10; });
+  return { byReps, best: Math.max(0, ...rows.map(x => e1rm(L(x), x.reps) || 0)) };
 }
 function checkPR(id, c, r) {
-  const v = recordVs(workSets(id), c, r), out = [];
-  if (v.repRec) out.push(`${fmtNum(c)} kg × ${r}`);
-  if (v.e1Rec) out.push(`1RM estimé ${fmtNum(Math.round(v.e * 2) / 2)} kg`);
+  const v = recordVs(workSets(id), toEff(id, c, todayISO()), r, id), out = [];
+  if (v.repRec) out.push(isAss(id) ? `${r} reps avec ${fmtNum(c)} kg d’assistance` : `${fmtNum(c)} kg × ${r}`);
+  if (v.e1Rec) out.push(`1RM estimé${isAss(id) ? ' (charge réelle)' : ''} ${fmtNum(Math.round(v.e * 2) / 2)} kg`);
   return out.length ? out : null;
 }
 
@@ -661,7 +679,7 @@ function deleteSet(id) {
   if (A) A.items.forEach(it => { it.sets = it.sets.filter(x => x.id !== id && x.serie_parent_id !== id); });
   saveH(); if (A) saveA(); enqueue('deleteSerie', { id });
 }
-const setChip = r => `<span class="sc" data-a="set-open" data-v="${r.id}">${EX(r.exercice_id).mesure === 'temps' ? r.duree_s + ' s' : fmtNum(r.charge_kg) + '×' + r.reps}${r.type !== 'normale' ? (r.type === 'degressive' ? ' dég.' : ' RP') : ''}</span>`;
+const setChip = r => `<span class="sc" data-a="set-open" data-v="${r.id}">${EX(r.exercice_id).mesure === 'temps' ? r.duree_s + ' s' : (isAss(r.exercice_id) ? 'ass. ' : '') + fmtNum(r.charge_kg) + '×' + r.reps}${r.type !== 'normale' ? (r.type === 'degressive' ? ' dég.' : ' RP') : ''}</span>`;
 
 /* ---------- Notes et charge à préparer ---------- */
 const noteOf = id => { const n = (H.notes || []).find(x => x.exercice_id === id); return n && n.texte ? n.texte : ''; };
@@ -764,6 +782,16 @@ function suspectMsg() {
   return null;
 }
 
+/* Montée de charge entre séries de travail : les montées se font à l'échauffement */
+function rampMsg() {
+  const it = curIt(), ex = EX(it.exId), d = A.draft, s = curS();
+  if (ex.mesure === 'temps' || it.rampOk || it.adjAccepted || s.decharge) return null;
+  const prev = [...it.sets].reverse().find(x => x.type === 'normale'); if (!prev) return null;
+  const up = isAss(it.exId) ? d.charge < prev.charge_kg : d.charge > prev.charge_kg;
+  if (!up) return null;
+  return { prev: prev.charge_kg, txt: `Tu passes de ${fmtNum(prev.charge_kg)} à ${fmtNum(d.charge)} kg${isAss(it.exId) ? ' d’assistance' : ''} entre deux séries de travail. Les montées se font pendant l’échauffement : sur les séries de travail, garde la même charge. Si la série 1 était trop facile, l’app te le propose elle-même.` };
+}
+
 /* ---------- Échauffement guidé ---------- */
 const needCalib = it => { const ex = EX(it.exId); return ex.mesure !== 'temps' && ex.materiel !== 'poids du corps' && !it.calibDone && normalCount(it) === 0 && !H.series.some(r => r.exercice_id === it.exId && r.type === 'normale' && r.charge_kg > 0); };
 const needWarm = it => { const ex = EX(it.exId); return ex.type === 'gros' && ex.materiel !== 'poids du corps' && ex.mesure !== 'temps' && !it.warmDone && normalCount(it) === 0; };
@@ -826,11 +854,13 @@ function validate(kind) {
   };
   const pr = kind === 'normale' && !temps ? checkPR(it.exId, r.charge_kg, r.reps) : null;
   it.sets.push(r); H.series.push(r); saveH(); enqueue('addSerie', r);
-  if (kind === 'normale' && !temps && !s.decharge && normalCount(it) === 1 && it.setsPlanned > 1 && r.charge_kg > 0) {
+  if (kind === 'normale' && !temps && !s.decharge && normalCount(it) === 1 && it.setsPlanned > 1 && (r.charge_kg > 0 || isAss(it.exId))) {
     const step = (P.progression.pas_kg[it.exId] ?? P.progression.pas_kg.defaut) || 2.5;
     const easy = r.reps > (p.reps_max || 99) || (r.rpe && r.rpe <= 7 && r.reps >= (p.reps_max || 0));
     const hard = p.reps_min && r.reps < p.reps_min;
-    if (easy) A.adj = { item: A.cur.item, charge: r.charge_kg + step, from: r.charge_kg, msg: `Série 1 facile (${r.reps} reps${r.rpe ? ', RPE ' + fmtNum(r.rpe) : ''}). Monter pour la suite ?` };
+    if (easy && isAss(it.exId)) { if (r.charge_kg > 0) A.adj = { item: A.cur.item, charge: Math.max(0, r.charge_kg - step), from: r.charge_kg, msg: `Série 1 facile (${r.reps} reps). Moins d’assistance pour la suite ?` }; }
+    else if (hard && isAss(it.exId)) A.adj = { item: A.cur.item, charge: r.charge_kg + Math.max(2.5, round25(r.charge_kg * 0.05)), from: r.charge_kg, msg: `Série 1 sous la cible (${r.reps} reps). Un peu plus d’assistance pour la suite ?` };
+    else if (easy) A.adj = { item: A.cur.item, charge: r.charge_kg + step, from: r.charge_kg, msg: `Série 1 facile (${r.reps} reps${r.rpe ? ', RPE ' + fmtNum(r.rpe) : ''}). Monter pour la suite ?` };
     else if (hard) { const c = Math.min(r.charge_kg - 2.5, round25(r.charge_kg * 0.95)); if (c > 0) A.adj = { item: A.cur.item, charge: c, from: r.charge_kg, msg: `Série 1 sous la cible (${r.reps} reps pour ${p.reps_min} minimum). Redescendre pour la suite ?` }; }
   }
   if (pr) { A.prs++; toast('Nouveau record', EX(it.exId).nom + ' : ' + pr.join(', ')); }
@@ -1001,7 +1031,8 @@ function recapHtml(s) {
     const ex = EX(id), p = presc(s, def), nom = ex.nom;
     if (ex.mesure !== 'temps') {
       const t = target(id, s, p), lt = lastTime(id);
-      if (t > 0 && lt) { const m = Math.max(...lt.rows.map(r => r.charge_kg)); if (t > m) up.push(`${nom} ${fmtNum(t)} kg (+${fmtNum(t - m)})`); }
+      if (lt && isAss(id)) { const m = Math.min(...lt.rows.map(r => r.charge_kg)); if (t != null && t < m) up.push(`${nom} ${fmtNum(t)} kg d’assistance (−${fmtNum(m - t)})`); }
+      else if (t > 0 && lt) { const m = Math.max(...lt.rows.map(r => r.charge_kg)); if (t > m) up.push(`${nom} ${fmtNum(t)} kg (+${fmtNum(t - m)})`); }
       if (!rec && ex.type === 'gros' && !s.decharge) { const r = records(id).byReps[p.reps_max]; if (r) rec = `Record à battre, ${nom} : ${fmtNum(r)} kg × ${p.reps_max}`; }
     }
     const n = noteOf(id); if (n) notes.push(`${nom} : ${n}`);
@@ -1038,12 +1069,13 @@ function renderToday() {
 /* Bilan : comparaison avec la dernière fois */
 function topSet(rows, temps) {
   if (!rows.length) return null;
-  return rows.reduce((b, r) => temps ? (r.duree_s > b.duree_s ? r : b) : (r.charge_kg > b.charge_kg || (r.charge_kg === b.charge_kg && r.reps > b.reps) ? r : b));
+  return rows.reduce((b, r) => temps ? (r.duree_s > b.duree_s ? r : b) : (L(r) > L(b) || (L(r) === L(b) && r.reps > b.reps) ? r : b));
 }
 function deltaTxt(t, l, temps) {
   if (!l) return '<span class="dl eq">première fois</span>';
   if (temps) { const dd = t.duree_s - l.duree_s; return dd ? `<span class="dl ${dd > 0 ? 'up' : 'down'}">${dd > 0 ? '▲ +' : '▼ '}${dd} s</span>` : '<span class="dl eq">= identique</span>'; }
-  const dk = Math.round((t.charge_kg - l.charge_kg) * 10) / 10, dr = t.reps - l.reps;
+  const dk = Math.round((L(t) - L(l)) * 10) / 10, dr = t.reps - l.reps;
+  if (dk && isAss(t.exercice_id)) return `<span class="dl ${dk > 0 ? 'up' : 'down'}">${dk > 0 ? '▲ ' : '▼ '}${fmtNum(Math.abs(Math.round((l.charge_kg - t.charge_kg) * 10) / 10))} kg d’assistance en ${dk > 0 ? 'moins' : 'plus'}</span>`;
   if (dk) return `<span class="dl ${dk > 0 ? 'up' : 'down'}">${dk > 0 ? '▲ +' : '▼ '}${fmtNum(dk)} kg</span>`;
   if (dr) return `<span class="dl ${dr > 0 ? 'up' : 'down'}">${dr > 0 ? '▲ +' : '▼ '}${dr} rep${Math.abs(dr) > 1 ? 's' : ''}</span>`;
   return '<span class="dl eq">= identique</span>';
@@ -1052,7 +1084,7 @@ function bilanTable() {
   const rows = A.items.filter(it => it.exId && it.sets.some(x => x.type === 'normale')).map(it => {
     const ex = EX(it.exId), temps = ex.mesure === 'temps';
     const t = topSet(it.sets.filter(x => x.type === 'normale'), temps), lt = lastTime(it.exId), l = lt ? topSet(lt.rows, temps) : null;
-    const fmt = r => temps ? r.duree_s + ' s' : fmtNum(r.charge_kg) + ' kg × ' + r.reps;
+    const fmt = r => temps ? r.duree_s + ' s' : (isAss(r.exercice_id) ? 'ass. ' : '') + fmtNum(r.charge_kg) + ' kg × ' + r.reps;
     return `<tr><td>${esc(ex.nom)}<br><span class="muted small">${fmt(t)}${l ? ` (avant : ${fmt(l)})` : ''}</span></td><td class="r">${deltaTxt(t, l, temps)}</td></tr>`;
   });
   return rows.length ? `<h2 style="text-align:left">Par rapport à la dernière fois</h2><p class="muted small" style="text-align:left">Meilleure série du jour comparée à la meilleure série de la séance précédente sur le même exercice.</p><table class="bilan" style="text-align:left">${rows.join('')}</table>` : '';
@@ -1060,7 +1092,7 @@ function bilanTable() {
 function tonDelta(s, ton) {
   const pl = plan(), prev = pl.filter(x => x.seance === s.seance && x.statut === 'faite' && x.i < s.i).sort((a, b) => b.i - a.i).map(x => ({ index_seance: x.i }))[0];
   if (!prev) return '';
-  const t0 = H.series.filter(r => r.index_seance === prev.index_seance).reduce((t, r) => t + r.charge_kg * r.reps, 0);
+  const t0 = H.series.filter(r => r.index_seance === prev.index_seance).reduce((t, r) => t + L(r) * r.reps, 0);
   if (!t0) return '';
   const pc = Math.round((ton / t0 - 1) * 100);
   return `<br><span class="dl ${pc > 0 ? 'up' : pc < 0 ? 'down' : 'eq'}">${pc > 0 ? '▲ +' : pc < 0 ? '▼ ' : '= '}${pc} % vs la dernière ${esc(P.seances[s.seance].nom)}</span>`;
@@ -1087,7 +1119,7 @@ function renderActive() {
     <div class="progress">${A.items.map((it, k) => `<i class="${normalCount(it) >= it.setsPlanned ? 'd' : k === A.cur.item ? 'c' : ''}"></i>`).join('')}</div>`;
   if (A.step === 'done') {
     const sets = H.series.filter(r => r.index_seance === A.i);
-    const ton = sets.reduce((t, r) => t + r.charge_kg * r.reps, 0);
+    const ton = sets.reduce((t, r) => t + L(r) * r.reps, 0);
     const dur = Math.round(((A.endedAt || Date.now()) - A.startedAt) / 60000);
     return `<div class="empty"><h1>Séance terminée</h1><p class="muted">${esc(P.seances[s.seance].nom)}, semaine ${s.week}</p>
       <table style="margin:22px 0"><tr><td>Durée</td><td class="r">${Math.floor(dur / 60)} h ${z(dur % 60)}</td></tr><tr><td>Séries</td><td class="r">${sets.length}</td></tr><tr><td>Tonnage</td><td class="r">${fmtNum(Math.round(ton))} kg${tonDelta(s, ton)}</td></tr><tr><td>Records battus</td><td class="r">${A.prs}</td></tr></table>
@@ -1161,7 +1193,7 @@ function renderActive() {
   else { const done = it.sets.filter(x => x.type === 'normale'); setLine = Array.from({ length: it.setsPlanned }, (_, k) => `<i class="${k < n ? 'd' : k === n ? 'c' : ''}"${k < n && done[k] ? ` data-a="set-open" data-v="${done[k].id}"` : ''}>${k + 1}</i>`).join('') + `<b class="${last ? 'last' : ''}">${last ? 'Dernière série' : `Série ${n + 1} sur ${it.setsPlanned}`}</b>`; }
   const tgt = target(it.exId, s, p);
   const dref = s.decharge && EX(it.exId).mesure !== 'temps' ? dechargeRef(it.exId, s) : null;
-  const info = (dref ? `<b style="color:var(--acc)">Décharge : ${fmtNum(round25(dref * 0.9))} kg au lieu de ${fmtNum(dref)} kg (−10 %)</b>, sans forcer<br>` : '') + `Cible <b>${repsTxt(p)}${tgt > 0 ? `, ${fmtNum(tgt)} kg` : ''}</b>${p.technique_derniere_serie && !s.decharge ? `, ${p.technique_derniere_serie === 'degressive' ? 'dégressive' : 'rest-pause'} en fin d’exercice` : ''}<br>${esc(lastTimeLabel(it.exId))}`;
+  const info = (dref != null ? `<b style="color:var(--acc)">Décharge : ${fmtNum(deloadOf(it.exId, s, dref))} kg${isAss(it.exId) ? ' d’assistance' : ''} au lieu de ${fmtNum(dref)} kg (−10 % de charge réelle)</b>, sans forcer<br>` : '') + (isAss(it.exId) ? `<span>Assistance : moins de kg = plus dur. Charge réelle ≈ ${fmtNum(Math.round(toEff(it.exId, d.charge, todayISO())))} kg.</span><br>` : '') + `Cible <b>${repsTxt(p)}${tgt > 0 ? `, ${fmtNum(tgt)} kg` : ''}</b>${p.technique_derniere_serie && !s.decharge ? `, ${p.technique_derniere_serie === 'degressive' ? 'dégressive' : 'rest-pause'} en fin d’exercice` : ''}<br>${esc(lastTimeLabel(it.exId))}`;
   const nx = nextExoInfo();
   const nextBox = nx ? `<div class="next ${last ? 'hot' : ''}"><span class="muted">${last ? 'Après cette série' : 'Exercice suivant'}</span> <b>${esc(nx.nom)}</b> <span class="muted">${nx.txt}</span>${nx.kg ? ` <b>${nx.kg}</b>` : ''}</div>`
     : `<div class="next ${last ? 'hot' : ''}"><b>${last ? 'Dernière série de la séance' : 'Dernier exercice de la séance'}</b></div>`;
@@ -1173,7 +1205,7 @@ function renderActive() {
     const act = A.step === 'degressive' ? 'validate-deg' : A.step === 'rp-input' ? 'validate-rp' : 'validate';
     inputs = `<div class="inputs">
       <div class="box"><label>Reps</label><button class="v" data-a="type" data-k="reps">${d.reps}</button><div class="g"><button data-a="adj" data-k="reps" data-v="-1">−1</button><button data-a="adj" data-k="reps" data-v="1">+1</button></div></div>
-      <div class="box"><label>Charge${ex.unilateral ? ' par côté' : ''}</label><button class="v" data-a="type" data-k="charge">${fmtNum(d.charge)}<small>kg</small></button><div class="g">${[-2.5, 2.5, -5, 5].map(v => `<button data-a="adj" data-k="charge" data-v="${v}">${v > 0 ? '+' : '−'}${fmtNum(Math.abs(v))}</button>`).join('')}</div></div></div>
+      <div class="box"><label>${isAss(it.exId) ? 'Assistance' : 'Charge' + (ex.unilateral ? ' par côté' : '')}</label><button class="v" data-a="type" data-k="charge">${fmtNum(d.charge)}<small>kg</small></button><div class="g">${[-2.5, 2.5, -5, 5].map(v => `<button data-a="adj" data-k="charge" data-v="${v}">${v > 0 ? '+' : '−'}${fmtNum(Math.abs(v))}</button>`).join('')}</div></div></div>
       ${A.step === 'input' ? `<div class="rir"><label>Il en restait</label><div class="c">${[0, 1, 2, 3].map(v => `<button class="${d.rpe != null && 10 - d.rpe === v ? 'on' : ''}" data-a="rir" data-v="${v}">${v === 3 ? '3+' : v}</button>`).join('')}</div></div>` : ''}`;
     action = `<button class="btn validate" data-a="${act}">${A.step === 'input' ? 'Valider la série' : 'Valider'}</button>`;
   }
@@ -1275,9 +1307,9 @@ function lineChart(pts) {
 }
 function prList() {
   const seen = {}, out = [];
-  [...H.series].filter(r => r.type === 'normale' && r.charge_kg > 0).sort((a, b) => a.horodatage - b.horodatage).forEach(r => {
+  [...H.series].filter(r => r.type === 'normale' && L(r) > 0).sort((a, b) => a.horodatage - b.horodatage).forEach(r => {
     const prev = seen[r.exercice_id] = seen[r.exercice_id] || [];
-    const v = recordVs(prev, r.charge_kg, r.reps);
+    const v = recordVs(prev, L(r), r.reps, r.exercice_id);
     if (v.repRec || v.e1Rec) out.push({ r, repRec: v.repRec, e1Rec: v.e1Rec, e: v.e, prev: v.prevBest });
     prev.push(r);
   });
@@ -1287,23 +1319,23 @@ const prCount = () => prList().length;
 function renderRecords() {
   const L = prList().reverse();
   return `<button class="link" data-a="back">Retour</button><h1>Mur des records</h1><p class="muted small">Chaque fois que tu as battu ta meilleure charge pour un nombre de reps, ou ton 1RM estimé. Du plus récent au plus ancien.</p>
-    ${L.length ? L.map(x => `<div class="rec"><div><b>${esc(EX(x.r.exercice_id).nom)}</b><br>${fmtNum(x.r.charge_kg)} kg × ${x.r.reps}${x.repRec ? ` <span class="muted small">(avant : ${fmtNum(x.prev)} kg)</span>` : ''}${x.e1Rec ? `<br><span class="muted small">1RM estimé ${fmtNum(Math.round(x.e * 2) / 2)} kg</span>` : ''}</div><span class="d">${fmtDate(x.r.date, true)}</span></div>`).join('') : '<p class="muted">Pas encore de record : il faut au moins deux séances sur un exercice.</p>'}`;
+    ${L.length ? L.map(x => `<div class="rec"><div><b>${esc(EX(x.r.exercice_id).nom)}</b><br>${isAss(x.r.exercice_id) ? `${x.r.reps} reps, ${fmtNum(x.r.charge_kg)} kg d’assistance` : `${fmtNum(x.r.charge_kg)} kg × ${x.r.reps}${x.repRec ? ` <span class="muted small">(avant : ${fmtNum(x.prev)} kg)</span>` : ''}`}${x.e1Rec ? `<br><span class="muted small">1RM estimé ${fmtNum(Math.round(x.e * 2) / 2)} kg</span>` : ''}</div><span class="d">${fmtDate(x.r.date, true)}</span></div>`).join('') : '<p class="muted">Pas encore de record : il faut au moins deux séances sur un exercice.</p>'}`;
 }
 function topLoads(id) {
-  const by = {}; workSets(id).forEach(r => { if (r.charge_kg > 0) by[r.date] = Math.max(by[r.date] || 0, r.charge_kg); });
+  const by = {}; workSets(id).forEach(r => { const c = L(r); if (c > 0) by[r.date] = Math.max(by[r.date] || 0, c); });
   return Object.keys(by).sort().map(d => ({ x: d, y: by[d] }));
 }
 function firstLastE1(id) {
   const byDate = {};
-  workSets(id).forEach(r => { const e = e1rm(r.charge_kg, r.reps); if (e) byDate[r.date] = Math.max(byDate[r.date] || 0, e); });
+  workSets(id).forEach(r => { const e = e1rm(L(r), r.reps); if (e) byDate[r.date] = Math.max(byDate[r.date] || 0, e); });
   const ds = Object.keys(byDate).sort();
   return ds.length ? { first: byDate[ds[0]], last: byDate[ds[ds.length - 1]], pts: ds.map(d => ({ x: d, y: byDate[d] })) } : null;
 }
 function renderProgres() {
   const done = plan().filter(s => s.statut === 'faite').length;
-  const totalTon = H.series.reduce((t, r) => t + r.charge_kg * r.reps, 0);
+  const totalTon = H.series.reduce((t, r) => t + L(r) * r.reps, 0);
   const ton = {};
-  H.series.forEach(r => { if (r.semaine) ton[r.semaine] = (ton[r.semaine] || 0) + r.charge_kg * r.reps; });
+  H.series.forEach(r => { if (r.semaine) ton[r.semaine] = (ton[r.semaine] || 0) + L(r) * r.reps; });
   const maxT = Math.max(1, ...Object.values(ton));
   const bars = P.semaines.map(w => {
     const v = ton[w.numero] || 0, h = Math.round(100 * v / maxT);
@@ -1354,8 +1386,8 @@ function weekPoint(w) {
   const W = effWeek(w), a = w.debut, z = addDays(w.debut, 6), pl = plan(), prevW = P.semaines[w.numero - 2];
   const ss = pl.filter(s => s.week === w.numero), done = ss.filter(s => s.statut === 'faite').length, planned = ss.filter(s => s.statut !== 'sautee').length;
   const sets = H.series.filter(r => r.type === 'normale' && r.date >= a && r.date <= z);
-  const ton = sets.reduce((t, r) => t + r.charge_kg * r.reps, 0);
-  const ton0 = prevW ? H.series.filter(r => r.date >= prevW.debut && r.date <= addDays(prevW.debut, 6)).reduce((t, r) => t + r.charge_kg * r.reps, 0) : 0;
+  const ton = sets.reduce((t, r) => t + L(r) * r.reps, 0);
+  const ton0 = prevW ? H.series.filter(r => r.date >= prevW.debut && r.date <= addDays(prevW.debut, 6)).reduce((t, r) => t + L(r) * r.reps, 0) : 0;
   const prs = prList().filter(x => x.r.date >= a && x.r.date <= z).length;
   const pz = H.poids.filter(p => p.poids_kg > 0), wAvg = (x, y) => { const r = pz.filter(p => p.date >= x && p.date <= y); return r.length ? r.reduce((s2, p) => s2 + p.poids_kg, 0) / r.length : null; };
   const pw = wAvg(a, z), pw0 = prevW ? wAvg(prevW.debut, addDays(prevW.debut, 6)) : null, nPes = pz.filter(p => p.date >= a && p.date <= z).length;
@@ -1408,13 +1440,13 @@ function journal() {
 function renderJournal() {
   const J = journal();
   return `<button class="link" data-a="back">Retour</button><h1>Journal</h1><p class="muted small">Toutes tes séances, de la plus récente à la plus ancienne. Touche une séance pour le détail.</p>
-    ${J.length ? J.map(j => { const ton = j.rs.reduce((t, r) => t + r.charge_kg * r.reps, 0), min = Math.round((j.t1 - j.t0) / 60000) + 5;
+    ${J.length ? J.map(j => { const ton = j.rs.reduce((t, r) => t + L(r) * r.reps, 0), min = Math.round((j.t1 - j.t0) / 60000) + 5;
       return `<button class="jr" data-a="jsess" data-v="${j.i}"><span><b>${esc(P.seances[j.seance] ? P.seances[j.seance].nom : j.seance)}</b><br><span class="m">${fmtDate(j.date, true)}, ${(n => n + (n > 1 ? " séries" : " série"))(j.rs.filter(r => r.type === "normale").length)}, ${fmtNum(Math.round(ton))} kg</span></span><span class="m">≈ ${fmtDur(min * 60)}</span></button>`; }).join('') : '<p class="muted">Aucune séance enregistrée.</p>'}`;
 }
 function renderJSession(i) {
   const j = journal().find(x => x.i === i); if (!j) return renderJournal();
   const ex = [...new Set(j.rs.sort((a, b) => a.ordre - b.ordre || a.horodatage - b.horodatage).map(r => r.exercice_id))];
-  const ton = j.rs.reduce((t, r) => t + r.charge_kg * r.reps, 0);
+  const ton = j.rs.reduce((t, r) => t + L(r) * r.reps, 0);
   return `<button class="link" data-a="sub" data-v="journal">Retour au journal</button><h1>${esc(P.seances[j.seance] ? P.seances[j.seance].nom : j.seance)}</h1>
     <p class="muted">${fmtDate(j.date, true)}, environ ${fmtDur((j.t1 - j.t0) / 1000 + 300)}, ${fmtNum(Math.round(ton))} kg soulevés</p>
     <ul class="plan">${ex.map(id => `<li><div class="t"><div class="name">${esc(EX(id).nom)}</div><div>${j.rs.filter(r => r.exercice_id === id).map(setChip).join('')}</div></div></li>`).join('')}</ul>
@@ -1477,7 +1509,7 @@ function poidsSection() {
 function renderBilan() {
   const pl = plan(), done = pl.filter(s => s.statut === 'faite').length, last = P.semaines[P.semaines.length - 1];
   const fin = parseISO(last.debut); fin.setDate(fin.getDate() + 6); const finished = todayISO() > iso(fin);
-  const ton = H.series.reduce((t, r) => t + r.charge_kg * r.reps, 0);
+  const ton = H.series.reduce((t, r) => t + L(r) * r.reps, 0);
   const ids = [...new Set(H.series.filter(r => r.type === 'normale').map(r => r.exercice_id))].filter(id => EX(id).mesure !== 'temps');
   const gains = ids.map(id => { const f = firstLastE1(id); return f && f.pts.length >= 2 ? { id, a: f.first, b: f.last, pc: (f.last / f.first - 1) * 100 } : null; }).filter(Boolean).sort((x, y) => y.pc - x.pc);
   const pz = [...H.poids].filter(p => p.poids_kg > 0).sort((a, b) => a.date < b.date ? -1 : 1);
@@ -1612,6 +1644,10 @@ function renderModal() {
       <div class="opts"><button class="btn" data-a="set-save">Enregistrer la correction</button>
       <button class="opt" data-a="set-del" style="color:var(--red)">${modal.confirmDel ? 'Confirmer : supprimer définitivement' : 'Supprimer cette série'}${r.type === 'normale' && H.series.some(x => x.serie_parent_id === r.id) ? '<small>La dégressive ou le rest-pause rattaché sera aussi supprimé.</small>' : ''}</button>
       <button class="opt" data-a="set-cancel">Annuler</button></div>`;
+  } else if (modal.type === 'ramp') {
+    inner = `<h3>Même charge sur les séries de travail</h3><p>${esc(modal.msg.txt)}</p><div class="opts">
+      <button class="opt" data-a="ramp-keep">Garder ${fmtNum(modal.msg.prev)} kg</button>
+      <button class="opt" data-a="ramp-ok">Enregistrer quand même<small>Je ne te le redemande plus sur cet exercice aujourd’hui.</small></button></div>`;
   } else if (modal.type === 'pas') {
     inner = `<h3>Mes pas</h3><p class="muted small">Le total s’affiche dans l’app Santé, onglet Résumé. Une saisie remplace celle du même jour.</p>
       <div class="seg" style="margin:10px 0">${[['0', 'Aujourd’hui'], ['-1', 'Hier']].map(([k, l]) => `<button class="${String(modal.d) === k ? 'on' : ''}" data-a="pas-day" data-v="${k}">${l}</button>`).join('')}</div>
@@ -1707,8 +1743,11 @@ const ACT = {
   },
   validate() {
     if (A.step === 'input') { const m = suspectMsg(); if (m) { modal = { type: 'suspect', msg: m, kind: 'normale' }; render(); return; } }
+    if (A.step === 'input' && rampMsg()) { modal = { type: 'ramp', msg: rampMsg() }; render(); return; }
     validate('normale');
   },
+  'ramp-keep'() { A.draft.charge = modal.msg.prev; modal = null; saveA(); render(); },
+  'ramp-ok'() { curIt().rampOk = true; modal = null; validate('normale'); },
   'validate-deg'() { validate('degressive'); },
   'validate-rp'() { validate('rest-pause'); },
   'skip-tech'() { afterSet('skip'); },
@@ -1780,7 +1819,7 @@ const ACT = {
   jsess(d) { sub = { type: 'jsess', i: +d.v }; render(); scrollTo(0, 0); },
   sante() { location.href = santeURL(); },
   rir(d) { const v = 10 - +d.v; A.draft.rpe = A.draft.rpe === v ? null : v; saveA(); render(); },
-  'adj-yes'() { const it = A.items[A.adj.item]; it.forceCharge = A.adj.charge; if (A.draft && A.cur.item === A.adj.item) { A.draft.charge = A.adj.charge; delete it.forceCharge; } A.adj = null; saveA(); render(); },
+  'adj-yes'() { const it = A.items[A.adj.item]; it.adjAccepted = true; it.forceCharge = A.adj.charge; if (A.draft && A.cur.item === A.adj.item) { A.draft.charge = A.adj.charge; delete it.forceCharge; } A.adj = null; saveA(); render(); },
   'adj-no'() { A.adj = null; saveA(); render(); },
   'calib-adj'(d) { A.draft.charge = Math.max(0, A.draft.charge + +d.v); saveA(); render(); },
   'calib-step'() { A.calib = [...(A.calib || []), A.draft.charge]; const c = A.draft.charge; A.draft.charge = c + (c < 40 ? 5 : 10); saveA(); render(); },
