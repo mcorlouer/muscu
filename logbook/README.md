@@ -52,3 +52,7 @@ Pour effacer des données de test : Réglages > Repartir de zéro (efface le She
 - Charges cibles : +pas si toutes les séries ont atteint le haut de la fourchette, sinon même charge. Au changement de phase, calcul depuis le meilleur 1RM estimé (Epley). Décharge : -10 %.
 - Séance non faite : l'app propose de la décaler (tout le planning glisse) ou de la sauter.
 - Remplacement d'exercice : juste aujourd'hui, ou pour la suite du bloc (onglet Modifications).
+- Superset : un exercice marqué `"superset": true` s'enchaîne avec le suivant (10 s), le repos complet vient après le second.
+- Conditionnement (v15) : une séance peut avoir des `blocs` (finisher, WOD, zone 2) définis dans `programme.blocs`. Formats : `emom`, `amrap`, `intervalles`, `cardio`. L'app lance le chrono (bips à 3-2-1, changement de minute, compteur de tours en AMRAP), puis demande le score. Le score part dans l'onglet Series avec `type` = `wod` ou `cardio` : `reps` = score principal, `reps_min` = reps en plus ou calories, `reps_max` = prévu, `duree_s` = temps fait, `rpe` = ressenti. En décharge, les blocs durent moitié moins (sauf zone 2 et `complet_en_decharge`).
+- Zone 2 à la maison : séance libre (`programme.zone2_maison`), lancée depuis l'écran Séance ou Chronos, enregistrée hors planning.
+- Nouveau programme : les séances du bloc précédent sont reconnues à leur phase et renumérotées dans l'app ; leur historique sert toujours aux charges et aux records. Charger le nouveau programme une fois l'ancien bloc terminé.

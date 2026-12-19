@@ -38,6 +38,8 @@ body{background:var(--bg);color:var(--ink);font:400 17px/1.4 var(--txt);-webkit-
 body[data-phase="force"]{--acc:var(--red);--acc-ink:#fff}
 body[data-phase="hypertrophie_intensifiee"]{--acc:var(--yellow)}
 body[data-phase="decharge"]{--acc:var(--green);--acc-ink:#fff}
+body[data-phase="densite"]{--acc:var(--red);--acc-ink:#fff}
+body[data-phase="intensification"]{--acc:var(--yellow)}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
 input,textarea,select{font:inherit;color:var(--ink);background:var(--surf2);border:1px solid var(--line);border-radius:10px;padding:12px;width:100%;-webkit-user-select:text;user-select:text}
 textarea{min-height:90px;font-size:13px}
@@ -312,6 +314,34 @@ summary{font:600 21px var(--num);cursor:pointer}
 .net.err{color:var(--red)}
 .empty{padding:40px 0;text-align:center}
 @media (prefers-reduced-motion: reduce){#flash.on{animation-duration:2.4s}.timer .bar i{transition:none}}
+
+/* Conditionnement : finishers, WOD, zone 2 */
+.wod-card{background:var(--surf);border-radius:14px;padding:12px 14px;border-left:4px solid var(--acc)}
+.wod-card h3{margin:0;font:700 24px var(--num)}
+.wod-card .f{font:600 16px var(--num);color:var(--acc)}
+.wod-card ul{margin:6px 0 0;padding-left:20px;font-size:17px;line-height:1.45}
+.wod-card p{margin:6px 0 0;font-size:15px;color:var(--muted)}
+.wod-run{flex:1;display:flex;flex-direction:column;justify-content:center;text-align:center;gap:10px}
+.wod-run .lbl{font:600 22px var(--num);color:var(--muted)}
+.wod-run .mv{font:700 clamp(30px,5.2vh,46px)/1.1 var(--num)}
+.wod-run .nx{font:600 18px var(--num);color:var(--muted)}
+.wod-run .dig{font:700 min(34vw,20vh)/1 var(--num);letter-spacing:-3px;font-variant-numeric:tabular-nums}
+.wod-run.rest .mv,.wod-run.rest .dig{color:var(--muted)}
+.wod-run.prep .dig{color:var(--acc)}
+.wod-run .bar{height:10px;background:var(--surf2);border-radius:5px;overflow:hidden}
+.wod-run .bar i{display:block;height:100%;background:var(--acc);transform-origin:left}
+.wod-run .mvs{list-style:none;margin:0;padding:0;font:600 20px/1.35 var(--num)}
+.rounds{display:grid;grid-template-columns:1fr 2fr;gap:10px;align-items:stretch}
+.rounds .c{background:var(--surf);border-radius:14px;padding:6px;display:flex;flex-direction:column;justify-content:center}
+.rounds .c b{font:700 54px/1 var(--num)}
+.rounds .c span{font-size:14px;color:var(--muted)}
+.rounds button.plus{background:var(--acc);color:var(--acc-ink);border-radius:14px;font:700 34px var(--num);min-height:96px}
+.score .box .v{font-size:56px}
+.mach{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.mach button{background:var(--surf2);border-radius:10px;padding:8px 14px;font:600 17px var(--num)}
+.mach button.on{background:var(--acc);color:var(--acc-ink)}
+.cond li{display:flex;justify-content:space-between;gap:10px}
+.sc.w{background:color-mix(in srgb,var(--acc) 22%,var(--surf2))}
 </style>
 
 </head>
@@ -321,7 +351,7 @@ summary{font:600 21px var(--num);cursor:pointer}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VERSION = '14';
+const APP_VERSION = '15';
 
 /* ---------- Utilitaires ---------- */
 const LS = {
@@ -338,6 +368,13 @@ const PHASE_INFO = {
   hypertrophie_intensifiee: ['6 à 12 reps', 'Retour au volume avec les charges gagnées, dégressives et rest-pause en fin d’exercice.'],
   decharge: ['Moitié des séries, −10 %', 'Semaine allégée pour récupérer et absorber le travail.']
 };
+/* Phases : lues dans le programme (nom, couleur, résumé), sinon valeurs historiques ci-dessus */
+const phaseName = k => (P && P.phases && P.phases[k] && P.phases[k].nom) || PHASES[k] || k;
+const phaseCol = k => k === 'decharge' ? PHASE_COL.decharge : (P && P.phases && P.phases[k] && P.phases[k].couleur ? `var(--${P.phases[k].couleur})` : PHASE_COL[k] || 'var(--orange)');
+const phaseInfo = k => k !== 'decharge' && P && P.phases && P.phases[k] && P.phases[k].description ? [P.phases[k].resume || '', P.phases[k].description] : PHASE_INFO[k] || ['', ''];
+/* Objectif du bloc : sèche ou prise de masse (textes et cibles de poids) */
+const isSeche = () => !!(P && P.meta && /s[eè]che/i.test(P.meta.objectif || ''));
+const cibleKg = () => (P && P.meta && P.meta.cible_kg_semaine) || (isSeche() ? [-0.7, -0.5] : [0.25, 0.5]);
 const GROUPES = { pecs: 'Pectoraux', dos: 'Dos', quadriceps: 'Quadriceps', ischios: 'Ischio-jambiers', fessiers: 'Fessiers', adducteurs: 'Adducteurs', mollets: 'Mollets', abdos: 'Abdos', epaules: 'Épaules', biceps: 'Biceps', triceps: 'Triceps' };
 const z = n => String(n).padStart(2, '0');
 const iso = d => d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
@@ -383,6 +420,17 @@ let net = { ok: true, msg: '', tested: true };
 let missedDismissed = false;
 const saveH = () => LS.set('hist', H);
 const saveA = () => LS.set('active', A);
+/* Changement de programme : les séances d'un bloc précédent gardent leurs numéros (0, 1, 2…), qui
+   entreraient en collision avec ceux du nouveau bloc. On les reconnaît à leur phase ou à leur séance,
+   absentes du programme chargé, et on les renumérote en négatif dans l'app (le Sheet n'est pas modifié).
+   Leur historique (charges, records) reste utilisé. */
+const OLD = -1000000;
+function rebloc() {
+  if (!P || !P.phases || !P.seances) return;
+  H.series.forEach(r => { if (r.index_seance != null && r.index_seance >= 0 && r.phase && !P.phases[r.phase]) r.index_seance = OLD - r.index_seance; });
+  H.seances.forEach(r => { if (r.index_seance != null && r.index_seance >= 0 && r.seance && !P.seances[r.seance]) r.index_seance = OLD - r.index_seance; });
+}
+rebloc();
 
 /* ---------- API ---------- */
 async function api(action, data) {
@@ -437,6 +485,7 @@ async function refresh() {
     scriptV = j.scriptVersion || 1; LS.set('scriptv', scriptV);
     fixDayShift();
     for (const q of Q) applyOp(q);
+    rebloc(); paceCache = null;
     saveH();
     if (modal && modal.type === 'missed') { const m = firstMissed(); if (m) modal.i = m.i; else modal = null; }
     net = { ok: true, msg: '', tested: true };
@@ -471,7 +520,9 @@ let seqCache = null;
 function weekOverrides() {
   const o = {};
   if (!P) return o;
-  H.seances.filter(r => r.statut === 'decharge_avancee').forEach(r => {
+  /* Une décharge avancée ne vaut que pour le bloc en cours (posée après son début, à un jour près) */
+  const t0 = parseISO(P.meta.debut).getTime() - 864e5;
+  H.seances.filter(r => r.statut === 'decharge_avancee' && !(r.horodatage && r.horodatage < t0)).forEach(r => {
     const w = -num(r.index_seance), W = P.semaines[w - 1]; if (!W) return;
     const d = P.semaines.find(x => x.phase === W.phase && x.decharge && x.numero > w);
     o[w] = { decharge: true };
@@ -507,7 +558,7 @@ function regression() {
 }
 function regressionHtml() {
   const r = regression(); if (!r) return '';
-  return `<div class="alert"><b>Tes gros mouvements reculent</b> depuis 2 séances (${r.ids.map(id => esc(EX(id).nom)).join(', ')}). C’est un signe de fatigue accumulée. Avancer la décharge à cette semaine ? La semaine ${r.dl} redeviendra une semaine normale.
+  return `<div class="alert"><b>Tes gros mouvements reculent</b> depuis 2 séances (${r.ids.map(id => esc(EX(id).nom)).join(', ')}). ${isSeche() ? 'En sèche, c’est souvent le signe d’un déficit trop fort : remets 150 à 200 kcal par jour, surtout autour des séances. Tu peux aussi avancer la décharge' : 'C’est un signe de fatigue accumulée. Avancer la décharge'} à cette semaine ? La semaine ${r.dl} redeviendra une semaine normale.
     <div class="row"><button class="y" data-a="deload-ok" data-v="${r.w}">Avancer la décharge</button><button data-a="deload-no" data-v="${r.w}">Pas maintenant</button></div></div>`;
 }
 function slots(n) {
@@ -551,10 +602,12 @@ function firstMissed() {
   return s.date < todayISO() ? s : null;
 }
 const phaseKey = s => s ? (s.decharge ? 'decharge' : s.phase) : 'hypertrophie';
-const phaseLabel = s => s.decharge ? 'Décharge' : PHASES[s.phase];
+const phaseLabel = s => s.decharge ? 'Décharge' : phaseName(s.phase);
 
 /* ---------- Programme ---------- */
-const EX = id => (P && P.exercices[id]) || { id, nom: id, type: 'isolation', mesure: 'reps', groupe: '', alternatives: [] };
+const EX = id => (P && P.exercices[id]) || (P && P.blocs && P.blocs[id] ? { ...P.blocs[id], type: 'bloc', mesure: 'bloc', groupe: '', alternatives: [] } : { id, nom: id, type: 'isolation', mesure: 'reps', groupe: '', alternatives: [] });
+const NOMS_ANCIENS = { pecs_dos: 'Pecs + Dos', jambes_a: 'Jambes A', epaules_bras: 'Épaules + Bras', jambes_b: 'Jambes B', haut_a: 'Haut A', haut_b: 'Haut B', jambes_complet: 'Jambes complet', jambes_bonus: 'Jambes bonus' };
+const seanceNom = id => P.seances[id] ? P.seances[id].nom : id === 'zone2_maison' ? 'Zone 2 à la maison' : NOMS_ANCIENS[id] || String(id || 'Séance').replace(/_/g, ' ');
 const defOf = (s, ordre) => P.seances[s.seance].exercices.find(e => e.ordre === ordre);
 function presc(s, def) {
   const p = { ...def.prescriptions[s.phase] };
@@ -679,7 +732,7 @@ function deleteSet(id) {
   if (A) A.items.forEach(it => { it.sets = it.sets.filter(x => x.id !== id && x.serie_parent_id !== id); });
   saveH(); if (A) saveA(); enqueue('deleteSerie', { id });
 }
-const setChip = r => `<span class="sc" data-a="set-open" data-v="${r.id}">${EX(r.exercice_id).mesure === 'temps' ? r.duree_s + ' s' : (isAss(r.exercice_id) ? 'ass. ' : '') + fmtNum(r.charge_kg) + '×' + r.reps}${r.type !== 'normale' ? (r.type === 'degressive' ? ' dég.' : ' RP') : ''}</span>`;
+const setChip = r => isBlocRow(r) ? `<span class="sc w">${esc(scoreTxt(r))}</span>` : `<span class="sc" data-a="set-open" data-v="${r.id}">${EX(r.exercice_id).mesure === 'temps' ? r.duree_s + ' s' : (isAss(r.exercice_id) ? 'ass. ' : '') + fmtNum(r.charge_kg) + '×' + r.reps}${r.type !== 'normale' ? (r.type === 'degressive' ? ' dég.' : ' RP') : ''}</span>`;
 
 /* ---------- Notes et charge à préparer ---------- */
 const noteOf = id => { const n = (H.notes || []).find(x => x.exercice_id === id); return n && n.texte ? n.texte : ''; };
@@ -730,7 +783,8 @@ function exoSecs(exId, p, sets, warm, lastExo, s) {
 const warmable = id => { const e = EX(id); return e.type === 'gros' && e.materiel !== 'poids du corps' && e.mesure !== 'temps'; };
 function estRaw(s) {
   const defs = P.seances[s.seance].exercices;
-  return defs.reduce((t, def, k) => { const id = resolveEx(s, def) || def.choix[0]; const p = presc(s, def); return t + exoSecs(id, p, p.series, warmable(id), k === defs.length - 1, s); }, 0);
+  return defs.reduce((t, def, k) => { const id = resolveEx(s, def) || def.choix[0]; const p = presc(s, def); return t + exoSecs(id, p, p.series, warmable(id), k === defs.length - 1, s); }, 0)
+    + blocsOf(s).reduce((t, b) => t + blocSecs(blocPlan(b, s)) + 150, 0);
 }
 /* Rythme réel : durée des séances passées (1re à dernière série, + 5 min de mise en route) / estimation */
 let paceCache = null;
@@ -751,6 +805,12 @@ const estSession = s => estRaw(s) * pace();
 function remainingSecs() {
   if (!A || A.step === 'done') return 0;
   const s = curS(); let t = A.timer ? Math.max(0, (A.timer.end - Date.now()) / 1000) : 0, raw = 0;
+  blocsOf(s).forEach((b, k) => {
+    if (A.step === 'bloc' && k < A.bk) return;
+    if (A.step === 'bloc' && k === A.bk && A.b && A.b.st !== 'intro') { if (A.b.st === 'run') t += Math.max(0, blocSecs(A.b.def) - blocElapsed(A.b)); return; }
+    t += blocSecs(blocPlan(b, s)) + 150;
+  });
+  if (A.step === 'bloc') return t;
   A.items.forEach((it, k) => {
     if (k < A.cur.item || !it.exId && k < A.cur.item) return;
     const def = defOf(s, it.ordre), p = presc(s, def), id = it.exId || def.choix[0];
@@ -824,7 +884,7 @@ const MOBI = {
   haut: ['10 passages d’épaules avec un élastique ou un bâton, bras tendus', '15 face pulls légers à la poulie, coudes hauts', '8 rotations thoraciques au sol de chaque côté', '1 série légère de 15 pompes ou de tirage, sans forcer'],
   bas: ['10 squats au poids du corps, lents et profonds', '6 fentes avant avec rotation du buste de chaque côté', '10 balanciers de jambe avant-arrière puis latéraux de chaque côté', '30 s d’étirement des mollets et des chevilles contre un mur']
 };
-const mobiFor = s => MOBI[/jambes/.test(s.seance) ? 'bas' : 'haut'];
+const mobiFor = s => MOBI[(P.seances[s.seance] && P.seances[s.seance].echauffement) || (/jambes/.test(s.seance) ? 'bas' : 'haut')];
 function prepareStep() {
   const it = curIt();
   if (!it.exId) { A.step = 'choose'; return; }
@@ -876,18 +936,36 @@ function afterSet(kind) {
     } else { A.step = 'rp-wait'; startTimer(15, 'rp', 'Rest-pause'); }
     saveA(); render(); return;
   }
-  const exId = it.exId, rest = restFor(exId, p), pr = restPref()[exId] || 0;
-  if (lastOfExo) {
-    if (A.cur.item + 1 >= A.items.length) { finishSession(); return; }
-    A.cur.item++;
+  const exId = it.exId, pr = restPref()[exId] || 0;
+  let rest = restFor(exId, p), label = pr ? `Repos (ton habitude : ${pr > 0 ? '+' : '−'}${Math.abs(pr)} s)` : 'Repos', learn = true;
+  /* Superset : A puis B sans repos, repos complet après B, puis retour sur A */
+  const k = A.cur.item, s = curS(), def = curDef();
+  const mate = def.superset ? A.items[k + 1] : null;
+  const prevDef = k > 0 ? defOf(s, A.items[k - 1].ordre) : null, back = prevDef && prevDef.superset ? A.items[k - 1] : null;
+  if (kind !== 'skip' && mate && mate.exId && normalCount(mate) < mate.setsPlanned) {
+    A.cur.item = k + 1; rest = 10; label = 'Superset : enchaîne'; learn = false;
+  } else if (kind !== 'skip' && back && normalCount(back) < back.setsPlanned) {
+    A.cur.item = k - 1;
+  } else if (lastOfExo) {
+    let n = k + 1; while (n < A.items.length && normalCount(A.items[n]) >= A.items[n].setsPlanned) n++;
+    if (n >= A.items.length) { endExercises(); return; }
+    A.cur.item = n;
   }
   A.draft = null;
-  A.restAdj = A.restAdj || {}; A.restAdj[exId] = A.restAdj[exId] || { sum: 0, n: 0 }; A.restAdj[exId].n++;
-  A.step = 'rest'; startTimer(rest, 'rest', pr ? `Repos (ton habitude : ${pr > 0 ? '+' : '−'}${Math.abs(pr)} s)` : 'Repos'); A.timer.exId = exId; saveA(); render();
+  if (learn) { A.restAdj = A.restAdj || {}; A.restAdj[exId] = A.restAdj[exId] || { sum: 0, n: 0 }; A.restAdj[exId].n++; }
+  A.step = 'rest'; startTimer(rest, 'rest', label); if (learn) A.timer.exId = exId; saveA(); render();
 }
 function advanceExo() {
-  if (A.cur.item + 1 >= A.items.length) { finishSession(); return; }
-  A.cur.item++; A.draft = null; A.step = 'input'; prepareStep(); saveA(); render();
+  const cit = curIt(); cit.setsPlanned = normalCount(cit); /* exercice passé : considéré comme terminé (utile en superset) */
+  let n = A.cur.item + 1; while (n < A.items.length && normalCount(A.items[n]) >= A.items[n].setsPlanned) n++;
+  if (n >= A.items.length) { endExercises(); return; }
+  A.cur.item = n; A.draft = null; A.step = 'input'; prepareStep(); saveA(); render();
+}
+/* Fin de la partie musculation : on enchaîne sur le conditionnement s'il y en a */
+function endExercises() {
+  const bl = blocsOf(curS());
+  if (bl.length) { A.bk = 0; A.timer = null; A.draft = null; A.step = 'bloc'; A.b = newBloc(blocPlan(bl[0], curS()), 0); saveA(); render(); return; }
+  finishSession();
 }
 function finishSession() {
   learnRest();
@@ -897,6 +975,209 @@ function finishSession() {
   A.step = 'done'; A.endedAt = Date.now(); A.timer = null; saveA(); render();
 }
 function closeSession() { A = null; saveA(); releaseWake(); render(); }
+
+/* ---------- Conditionnement : finishers, WOD, zone 2 ----------
+   Un bloc se déroule en 3 temps : présentation, chrono automatique, score.
+   Le résultat est enregistré comme une ligne de l'onglet Series (type « wod » ou « cardio ») :
+   reps = score principal (tours, minutes réussies ou tenues), reps_min = reps en plus (AMRAP) ou calories,
+   reps_max = valeur prévue (minutes ou tours), duree_s = temps réellement fait, rpe = ressenti. */
+const BL = id => P && P.blocs && P.blocs[id];
+const blocsOf = s => s && P.seances[s.seance] ? (P.seances[s.seance].blocs || []).map(BL).filter(Boolean) : [];
+const fmtS = s => s >= 60 && s % 60 === 0 ? (s / 60) + ' min' : s + ' s';
+const isBlocRow = r => r.type === 'wod' || r.type === 'cardio';
+/* Décharge : moitié du temps (sauf zone 2 et WOD de référence) ; zone 2 maison : durée selon la phase */
+function blocPlan(b, s) {
+  const x = { ...b }, d = !!(s && s.decharge && b.format !== 'cardio' && !b.complet_en_decharge);
+  if (b.duree_par_phase && s && b.duree_par_phase[s.phase]) x.duree_min = b.duree_par_phase[s.phase];
+  if (d) {
+    x.decharge = true;
+    if (b.format === 'intervalles') x.tours = Math.max(2, Math.ceil(b.tours / 2));
+    else { const n = b.format === 'emom' ? b.minutes.length : 1; x.duree_min = Math.max(n * 2, Math.ceil(Math.ceil(b.duree_min / 2) / n) * n); }
+  }
+  return x;
+}
+const blocSecs = b => b.format === 'intervalles' ? b.tours * (b.effort_s + b.repos_s) - b.repos_s : b.duree_min * 60;
+const blocPrevu = b => b.format === 'intervalles' ? b.tours : b.duree_min;
+function blocTitle(b) {
+  if (b.format === 'emom') return `EMOM ${b.duree_min} min`;
+  if (b.format === 'amrap') return `AMRAP ${b.duree_min} min`;
+  if (b.format === 'intervalles') return `${b.tours} × ${fmtS(b.effort_s)} / ${fmtS(b.repos_s)}`;
+  return `${b.duree_min} min`;
+}
+function blocMoves(b) {
+  if (b.format === 'emom') return b.minutes.length === 1 ? ['Chaque minute : ' + b.minutes[0]] : b.minutes.map((m, k) => `Minute ${k + 1} : ${m}`);
+  if (b.format === 'amrap') return b.mouvements;
+  if (b.format === 'intervalles') return [`${b.travail} : ${fmtS(b.effort_s)}`, `${b.recup} : ${fmtS(b.repos_s)}`];
+  return [(b.machines || []).join(' ou ')];
+}
+const blocRows = id => H.series.filter(r => r.exercice_id === id && isBlocRow(r)).sort((a, b) => a.horodatage - b.horodatage);
+const scoreVal = (r, b) => b.format === 'amrap' ? r.reps * 1000 + (r.reps_min || 0) : b.format === 'cardio' ? (r.duree_s || 0) : r.reps;
+function scoreTxt(r, b) {
+  b = b || EX(r.exercice_id);
+  if (b.format === 'amrap') return `${r.reps} tour${r.reps > 1 ? 's' : ''}${r.reps_min ? ' + ' + r.reps_min + ' reps' : ''}`;
+  if (b.format === 'emom') return `${r.reps} / ${r.reps_max} min`;
+  if (b.format === 'intervalles') return `${r.reps} / ${r.reps_max} tours${r.reps_min ? ', ' + r.reps_min + ' cal' : ''}`;
+  return `${Math.round((r.duree_s || 0) / 60)} min${r.reps_min ? ', ' + r.reps_min + ' cal' : ''}`;
+}
+function blocLast(b) {
+  const rs = blocRows(b.id); if (!rs.length) return 'Première fois';
+  const l = rs[rs.length - 1], same = rs.filter(r => r.reps_max === blocPrevu(b) && !r.decharge);
+  const best = same.length ? same.reduce((m, r) => scoreVal(r, b) > scoreVal(m, b) ? r : m) : null;
+  return `Dernière fois (${fmtDate(l.date)}) : ${scoreTxt(l, b)}${best && best !== l && b.format !== 'cardio' ? `. Meilleur : ${scoreTxt(best, b)}` : ''}`;
+}
+function blocSegs(b) {
+  const prep = { kind: 'prep', dur: 10, label: 'Prépare-toi', mv: b.format === 'emom' ? b.minutes[0] : b.format === 'intervalles' ? b.travail : '' };
+  if (b.format === 'emom') {
+    const one = b.minutes.length === 1;
+    return [prep, ...Array.from({ length: b.duree_min }, (_, m) => ({ kind: 'work', dur: 60, label: `Minute ${m + 1} sur ${b.duree_min}`, mv: b.minutes[m % b.minutes.length], nx: one ? '' : m + 1 < b.duree_min ? 'Ensuite : ' + b.minutes[(m + 1) % b.minutes.length] : 'Dernière minute' }))];
+  }
+  if (b.format === 'intervalles') {
+    const out = [prep];
+    for (let r = 1; r <= b.tours; r++) {
+      out.push({ kind: 'work', dur: b.effort_s, label: `Tour ${r} sur ${b.tours}`, mv: b.travail });
+      if (r < b.tours) out.push({ kind: 'rest', dur: b.repos_s, label: `Récup, puis tour ${r + 1}`, mv: b.recup });
+    }
+    return out;
+  }
+  return [prep, { kind: 'work', dur: b.duree_min * 60, label: b.format === 'amrap' ? `AMRAP ${b.duree_min} min` : b.nom, mv: '' }];
+}
+function newBloc(def, k) {
+  return { def, k, st: 'intro', segs: [], idx: 0, end: 0, paused: null, tours: 0, cd: '', machine: (def.machines || [])[0] || '', sc: null, elapsed: 0 };
+}
+function blocGo(b) {
+  unlockAudio(); b.segs = blocSegs(b.def); b.idx = 0; b.end = Date.now() + b.segs[0].dur * 1000; b.paused = null; b.st = 'run'; b.tours = 0; b.cd = ''; requestWake();
+}
+const blocRem = b => b.paused != null ? b.paused : (b.end - Date.now()) / 1000;
+/* Temps d'effort réellement fait (préparation exclue) */
+function blocElapsed(b) {
+  if (b.idx < 1) return 0;
+  return b.segs.slice(1, b.idx).reduce((t, x) => t + x.dur, 0) + Math.max(0, b.segs[b.idx].dur - blocRem(b));
+}
+function blocToScore(b, early) {
+  const d = b.def;
+  b.elapsed = Math.round(early ? blocElapsed(b) : blocSecs(d)); b.st = 'score'; b.paused = null;
+  const workDone = b.segs.slice(1, early ? b.idx : b.segs.length).filter(x => x.kind === 'work').length;
+  b.sc = d.format === 'amrap' ? { main: b.tours, extra: 0, rpe: null }
+    : d.format === 'emom' ? { main: early ? workDone : d.duree_min, rpe: null }
+    : d.format === 'intervalles' ? { main: early ? workDone : d.tours, cal: 0, rpe: null }
+    : { main: Math.max(1, Math.round(b.elapsed / 60)), cal: 0, rpe: null };
+}
+function blocTick(b, save) {
+  if (!b || b.st !== 'run' || b.paused != null) return;
+  let rem = (b.end - Date.now()) / 1000;
+  const c = Math.ceil(rem);
+  if (rem > 0 && c >= 1 && c <= 3 && b.segs[b.idx].dur > 5 && b.cd !== b.idx + ':' + c) { b.cd = b.idx + ':' + c; beep(true); }
+  if (rem <= 0) {
+    while (rem <= 0) {
+      b.idx++;
+      if (b.idx >= b.segs.length) { blocToScore(b, false); signal(); save(); render(); return; }
+      b.end += b.segs[b.idx].dur * 1000; rem = (b.end - Date.now()) / 1000;
+    }
+    signal(b.segs[b.idx].kind === 'rest'); save(); render(); return;
+  }
+  const el = document.getElementById('bdig'); if (el) el.textContent = mmss(rem);
+  const bar = document.getElementById('bbar'); if (bar) bar.style.transform = `scaleX(${Math.max(0, Math.min(1, rem / b.segs[b.idx].dur))})`;
+}
+/* Enregistre le score : meta = { index_seance, semaine, phase, seance, decharge } */
+function blocSave(b, meta) {
+  const d = b.def, sc = b.sc;
+  const r = { id: uid(), horodatage: Date.now(), date: todayISO(), ...meta, ordre: 100 + b.k, exercice_id: d.id, exercice_prevu_id: d.machines && b.machine ? d.id + ':' + b.machine : d.id,
+    numero_serie: 1, type: d.format === 'cardio' ? 'cardio' : 'wod', serie_parent_id: '', charge_kg: 0, reps: sc.main,
+    duree_s: d.format === 'cardio' ? sc.main * 60 : b.elapsed, rpe: sc.rpe, reps_min: (d.format === 'amrap' ? sc.extra : sc.cal) || null, reps_max: blocPrevu(d) };
+  const prev = blocRows(d.id).filter(x => x.reps_max === r.reps_max && !x.decharge);
+  const rec = d.format !== 'cardio' && !r.decharge && prev.length && scoreVal(r, d) > Math.max(...prev.map(x => scoreVal(x, d)));
+  H.series.push(r); saveH(); enqueue('addSerie', r);
+  if (rec) { if (A && meta.index_seance === A.i) A.prs++; toast('Record sur ce WOD', `${d.nom} : ${scoreTxt(r, d)}`); }
+  else toast('Enregistré', `${d.nom} : ${scoreTxt(r, d)}`);
+  return r;
+}
+/* Bloc suivant de la séance, ou fin */
+function nextBloc() {
+  const bl = blocsOf(curS());
+  A.bk = (A.bk || 0) + 1;
+  if (A.bk >= bl.length) { A.b = null; finishSession(); return; }
+  A.b = newBloc(blocPlan(bl[A.bk], curS()), A.bk); saveA(); render();
+}
+const RESSENTI = [[6, 'Facile'], [7.5, 'Correct'], [9, 'Dur'], [10, 'À fond']];
+/* Écran d'un bloc, dans la séance (c = 'A') ou en séance libre (c = 'Z') */
+function renderBloc(b, top, c) {
+  const d = b.def;
+  const links = c === 'A' ? `<button class="link" data-a="b-skip" data-c="A">Passer</button><button class="link" data-a="stop">Arrêter</button>` : `<button class="link" data-a="z-quit">Abandonner</button>`;
+  if (b.st === 'intro') {
+    return `<div class="act">${top}
+      <span class="phase-tag">${d.categorie === 'wod' ? 'WOD' : d.categorie === 'finisher' ? 'Finisher' : 'Cardio'}</span>
+      <div class="wod-card"><h3>${esc(d.nom)}</h3><div class="f">${blocTitle(d)}${d.decharge ? ', version décharge : allure confortable' : ''}</div>
+        <ul>${blocMoves(d).map(m => `<li>${esc(m)}</li>`).join('')}</ul>${d.consigne ? `<p>${esc(d.consigne)}</p>` : ''}</div>
+      ${d.machines && d.machines.length > 1 ? `<div class="mach">${d.machines.map(m => `<button class="${b.machine === m ? 'on' : ''}" data-a="b-mach" data-c="${c}" data-v="${esc(m)}">${esc(m)}</button>`).join('')}</div>` : ''}
+      <p class="info" style="margin:0">${esc(blocLast(d))}</p>
+      <div style="flex:1"></div>
+      <button class="btn validate" data-a="b-go" data-c="${c}">Lancer le chrono</button>
+      <div class="act-links">${links}</div></div>`;
+  }
+  if (b.st === 'run') {
+    const seg = b.segs[b.idx], rem = blocRem(b), amrap = d.format === 'amrap' && seg.kind !== 'prep';
+    const body = amrap
+      ? `<ul class="mvs">${d.mouvements.map(m => `<li>${esc(m)}</li>`).join('')}</ul>
+        <div class="rounds"><div class="c"><b>${b.tours}</b><span>tours</span><button class="link" data-a="b-tour" data-c="${c}" data-v="-1">−1</button></div><button class="plus" data-a="b-tour" data-c="${c}" data-v="1">+1 tour</button></div>`
+      : d.format === 'cardio' && seg.kind !== 'prep' ? `<div class="mv">${esc(b.machine || '')}</div><div class="nx">${esc(d.consigne || '')}</div>`
+      : `<div class="mv">${esc(seg.mv || '')}</div>${seg.nx ? `<div class="nx">${esc(seg.nx)}</div>` : ''}`;
+    return `<div class="act">${top}
+      <div class="wod-run ${seg.kind}"><div class="lbl">${esc(seg.label)}</div>${body}
+        <div class="dig" id="bdig">${mmss(rem)}</div><div class="bar"><i id="bbar" style="transform:scaleX(${Math.max(0, Math.min(1, rem / seg.dur))})"></i></div></div>
+      <div class="row"><button class="btn ghost" data-a="b-pause" data-c="${c}">${b.paused != null ? 'Reprendre' : 'Pause'}</button><button class="btn ghost" data-a="b-end" data-c="${c}">Terminer</button></div></div>`;
+  }
+  /* Score */
+  const sc = b.sc, box = (lbl, k, v, unit, steps) => `<div class="box"><label>${lbl}</label><div class="v">${v}${unit ? `<small>${unit}</small>` : ''}</div><div class="g">${steps.map(x => `<button data-a="b-sc" data-c="${c}" data-k="${k}" data-v="${x}">${x > 0 ? '+' : '−'}${Math.abs(x)}</button>`).join('')}</div></div>`;
+  let boxes;
+  if (d.format === 'amrap') boxes = box('Tours complets', 'main', sc.main, '', [-1, 1]) + box('Reps en plus', 'extra', sc.extra, '', [-1, 1, -5, 5]);
+  else if (d.format === 'emom') boxes = box(esc(d.score_label || 'Minutes réussies'), 'main', sc.main, `/ ${d.duree_min}`, [-1, 1]);
+  else if (d.format === 'intervalles') boxes = box('Tours faits', 'main', sc.main, `/ ${d.tours}`, [-1, 1]) + box('Calories (total)', 'cal', sc.cal || 0, '', [-5, 5, -10, 10]);
+  else boxes = box('Minutes', 'main', sc.main, 'min', [-1, 1, -5, 5]) + box('Calories', 'cal', sc.cal || 0, '', [-10, 10, -50, 50]);
+  return `<div class="act">${top}
+    <h1 class="exo-name">${esc(d.nom)} : ton score</h1>
+    <p class="info" style="margin:0">${d.format === 'emom' && d.score_label ? 'Compte les minutes faites avant de passer au Gravitron. ' : ''}${d.format === 'cardio' || d.format === 'intervalles' ? 'Calories : lis le compteur de la machine, laisse 0 si tu ne l’as pas noté. ' : ''}${esc(blocLast(d))}</p>
+    <div class="inputs score" style="${d.format === 'emom' ? 'grid-template-columns:1fr' : ''}">${boxes}</div>
+    <div class="rir"><label>Ressenti</label><div class="c">${RESSENTI.map(([v, l]) => `<button class="${sc.rpe === v ? 'on' : ''}" data-a="b-rpe" data-c="${c}" data-v="${v}" style="font-size:15px">${l}</button>`).join('')}</div></div>
+    <button class="btn validate" data-a="b-save" data-c="${c}">Enregistrer</button>
+    <div class="act-links">${c === 'A' ? `<button class="link" data-a="b-skip" data-c="A">Ne pas enregistrer</button>` : `<button class="link" data-a="z-quit">Ne pas enregistrer</button>`}</div></div>`;
+}
+/* Liste des blocs d'une séance (aperçu) */
+function blocsList(s, active) {
+  const bl = blocsOf(s); if (!bl.length) return '';
+  return `<div class="grp">Conditionnement</div><ul class="plan">${bl.map((b0, k) => { const b = blocPlan(b0, s);
+    const cls = active && A.step === 'bloc' ? (k < A.bk ? 'done' : k === A.bk ? 'cur' : '') : active && A.step === 'done' ? 'done' : '';
+    return `<li class="${cls}"><div class="t"><div class="name">${esc(b.nom)}</div><div class="meta">${blocTitle(b)}${b.decharge ? ', version décharge' : ''} : ${esc(blocMoves(b).join(', '))}</div></div></li>`; }).join('')}</ul>`;
+}
+
+/* ---------- Zone 2 à la maison : séance libre ---------- */
+let Z = LS.get('z2', null);
+const saveZ = () => LS.set('z2', Z);
+const BC = d => d.c === 'Z' ? Z.b : A.b;
+const BS = d => d.c === 'Z' ? saveZ() : saveA();
+const z2Def = () => P && P.zone2_maison && BL(P.zone2_maison);
+function z2Week() {
+  const w = curWeekObj(), a = w.debut, zz = addDays(w.debut, 6);
+  const rs = H.series.filter(r => r.exercice_id === P.zone2_maison && r.date >= a && r.date <= zz);
+  return { w, n: rs.length, min: Math.round(rs.reduce((t, r) => t + (r.duree_s || 0), 0) / 60) };
+}
+function startZ2() {
+  const def = z2Def(); if (!def) return;
+  const w = curWeekObj();
+  Z = { meta: { index_seance: -Math.round(Date.now() / 60000), semaine: w.numero, phase: w.phase, seance: 'zone2_maison', decharge: false }, b: newBloc(blocPlan(def, { phase: w.phase, decharge: false }), 0) };
+  saveZ(); view = 'today'; sub = null; navOpen = false; requestWake(); render();
+}
+function z2Card() {
+  const def = z2Def(); if (!def || A) return '';
+  const { w, n, min } = z2Week(), dur = blocPlan(def, { phase: w.phase }).duree_min;
+  return `<div class="recap" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><div><h3>Zone 2 à la maison</h3><span class="small">${n ? `Faite cette semaine (${min} min)${n > 1 ? `, ${n} fois` : ''}` : `À faire cette semaine : ${dur} min, rameur ou bike`}</span></div><button class="btn small ${n ? 'ghost' : ''}" style="width:auto;padding:10px 14px;font-size:19px" data-a="z-start">Lancer</button></div>`;
+}
+function renderZ() {
+  const top = `<div class="act-top"><span class="phase-tag">Zone 2 à la maison</span></div>`;
+  if (Z.done) {
+    return `<div class="empty"><h1>Séance enregistrée</h1><p class="muted">${esc(Z.done)}</p><button class="btn" data-a="z-close" style="margin-top:22px">Fermer</button></div>`;
+  }
+  return renderBloc(Z.b, top, 'Z');
+}
 
 /* ---------- Chrono ---------- */
 function startTimer(sec, kind, label) { A.timer = { end: Date.now() + sec * 1000, kind, total: sec, label }; requestWake(); }
@@ -918,6 +1199,8 @@ function tick() {
     const bar = document.getElementById('tbar'); if (bar) bar.style.transform = `scaleX(${Math.max(0, Math.min(1, rem / A.timer.total))})`;
     if (rem <= 0) timerDone();
   }
+  if (A && A.step === 'bloc' && A.b) blocTick(A.b, saveA);
+  if (Z && Z.b) blocTick(Z.b, saveZ);
   toolTick();
 }
 setInterval(tick, 200);
@@ -983,7 +1266,7 @@ const $app = document.getElementById('app');
 let navOpen = false;
 function render() {
   document.body.dataset.phase = phaseKey(A ? curS() : nextSession());
-  const inSession = view === 'today' && A && A.step !== 'done' && !navOpen && !sub;
+  const inSession = view === 'today' && ((A && A.step !== 'done') || (Z && !Z.done)) && !navOpen && !sub;
   let html = `<main class="${inSession ? 'full' : ''}">`;
   if (!P && view !== 'settings') html += `<div class="empty"><h1>Programme manquant</h1><p class="muted">Allez dans Réglages pour connecter le Google Sheet et charger le programme.</p><button class="btn" data-a="nav" data-v="settings">Ouvrir les réglages</button></div>`;
   else if (sub) html += renderSub();
@@ -1018,9 +1301,10 @@ function planList(s, active) {
     const cls = it ? (normalCount(it) >= it.setsPlanned ? 'done' : (k === A.cur.item ? 'cur' : '')) : '';
     const meta = [prescLabel(it ? { ...p, series: it.setsPlanned } : p, exId || def.exercice), p.tempo ? 'tempo ' + p.tempo : '', 'repos ' + mmss(p.repos_s)];
     if (p.technique_derniere_serie) meta.push(p.technique_derniere_serie === 'degressive' ? 'dégressive' : 'rest-pause');
+    if (def.superset && defs[k + 1]) meta.push('en superset avec l’exercice suivant');
     html += `<li class="${cls}"><div class="t"><div class="name">${esc(nom)}</div><div class="meta">${meta.filter(Boolean).join(', ')}${it ? `, fait ${normalCount(it)}/${it.setsPlanned}` : ''}</div>${exId && noteOf(exId) ? `<div class="pnote">Note : ${esc(noteOf(exId))}</div>` : ''}${it && it.sets.length ? `<div>${it.sets.map(setChip).join('')}</div>` : ''}</div><div class="kg">${tgt > 0 ? fmtNum(tgt) + '<small> kg</small>' : ''}</div></li>`;
   });
-  return html + (open ? '</ul>' : '');
+  return html + (open ? '</ul>' : '') + blocsList(s, active);
 }
 
 /* À retenir avant la séance : charges en hausse, notes, record à battre */
@@ -1047,6 +1331,7 @@ function recapHtml(s) {
 
 /* Séance du jour, avant de commencer */
 function renderToday() {
+  if (Z) return renderZ();
   if (A) return renderActive();
   const s = nextSession();
   if (!s) return `<div class="empty"><h1>Bloc terminé</h1><p class="muted">Les 12 semaines sont faites. Chargez un nouveau programme dans Réglages pour repartir.</p></div>`;
@@ -1063,7 +1348,8 @@ function renderToday() {
     <div class="stripe"></div>
     ${planList(s, false)}
     <div style="margin-top:22px">${isToday ? `<button class="btn" data-a="start">Démarrer la séance</button>` : `<button class="btn ghost" data-a="start">Commencer maintenant</button>`}</div>
-    <div style="margin-top:14px;text-align:center"><button class="link" data-a="move-ask" data-v="${s.i}">Changer de jour</button></div>`;
+    <div style="margin-top:14px;text-align:center"><button class="link" data-a="move-ask" data-v="${s.i}">Changer de jour</button></div>
+    ${z2Card()}`;
 }
 
 /* Bilan : comparaison avec la dernière fois */
@@ -1116,19 +1402,20 @@ function renderTempo(t) {
 function renderActive() {
   const s = curS();
   const top = `<div class="act-top"><span class="phase-tag">${esc(P.seances[s.seance].nom)}, S${s.week}</span><span class="eta" id="eta">${etaTxt()}</span><div class="links"><button class="link" data-a="overview">Toute la séance</button><button class="link" data-a="menu">Menu</button></div></div>
-    <div class="progress">${A.items.map((it, k) => `<i class="${normalCount(it) >= it.setsPlanned ? 'd' : k === A.cur.item ? 'c' : ''}"></i>`).join('')}</div>`;
+    <div class="progress">${A.items.map((it, k) => `<i class="${normalCount(it) >= it.setsPlanned ? 'd' : k === A.cur.item && A.step !== 'bloc' ? 'c' : ''}"></i>`).join('')}${blocsOf(s).map((b, k) => `<i class="${A.step === 'bloc' ? (k < A.bk ? 'd' : k === A.bk ? 'c' : '') : ''}"></i>`).join('')}</div>`;
   if (A.step === 'done') {
-    const sets = H.series.filter(r => r.index_seance === A.i);
+    const all = H.series.filter(r => r.index_seance === A.i), sets = all.filter(r => !isBlocRow(r)), cond = all.filter(isBlocRow);
     const ton = sets.reduce((t, r) => t + L(r) * r.reps, 0);
     const dur = Math.round(((A.endedAt || Date.now()) - A.startedAt) / 60000);
     return `<div class="empty"><h1>Séance terminée</h1><p class="muted">${esc(P.seances[s.seance].nom)}, semaine ${s.week}</p>
-      <table style="margin:22px 0"><tr><td>Durée</td><td class="r">${Math.floor(dur / 60)} h ${z(dur % 60)}</td></tr><tr><td>Séries</td><td class="r">${sets.length}</td></tr><tr><td>Tonnage</td><td class="r">${fmtNum(Math.round(ton))} kg${tonDelta(s, ton)}</td></tr><tr><td>Records battus</td><td class="r">${A.prs}</td></tr></table>
+      <table style="margin:22px 0"><tr><td>Durée</td><td class="r">${Math.floor(dur / 60)} h ${z(dur % 60)}</td></tr><tr><td>Séries</td><td class="r">${sets.length}</td></tr><tr><td>Tonnage</td><td class="r">${fmtNum(Math.round(ton))} kg${tonDelta(s, ton)}</td></tr><tr><td>Records battus</td><td class="r">${A.prs}</td></tr>${cond.map(r => `<tr><td>${esc(EX(r.exercice_id).nom)}</td><td class="r">${esc(scoreTxt(r))}</td></tr>`).join('')}</table>
       ${bilanTable()}
       <button class="btn ghost" data-a="sante" style="margin-top:22px">Envoyer à Santé (iPhone)</button>
       <p class="muted small" style="margin-top:6px">Nécessite le raccourci « Logbook Santé ». Inutile si tu as lancé l’entraînement sur ta montre.</p>
       <button class="btn" data-a="close" style="margin-top:14px">Fermer</button>
       <div style="margin-top:16px"><button class="link" data-a="cancel-ask" data-v="${A.i}">Séance lancée par erreur ? L’annuler</button></div></div>`;
   }
+  if (A.step === 'bloc' && A.b) return renderBloc(A.b, top, 'A');
   const it = curIt();
   if (A.step === 'choose') {
     const def = curDef();
@@ -1248,13 +1535,13 @@ function weekEffort(w) { return w.decharge ? 0.3 : ({ 3: 0.55, 2: 0.7, 1: 0.85, 
 function renderCycle() {
   const pl = plan(), t = todayISO();
   const ns = nextSession(); const curW = ns ? ns.week : null;
-  const bars = P.semaines.map(effWeek).map(w => `<div class="${w.numero === curW ? 'now' : ''}" style="height:${Math.round(weekEffort(w) * 100)}%;background:${PHASE_COL[w.decharge ? 'decharge' : w.phase]}"></div>`).join('');
-  const phases = ['hypertrophie', 'force', 'hypertrophie_intensifiee', 'decharge'].map(k => `<div style="--c:${PHASE_COL[k]}"><b>${k === 'decharge' ? 'Décharge' : PHASES[k]}</b><em>${PHASE_INFO[k][0]}</em><p>${PHASE_INFO[k][1]}</p></div>`).join('');
+  const bars = P.semaines.map(effWeek).map(w => `<div class="${w.numero === curW ? 'now' : ''}" style="height:${Math.round(weekEffort(w) * 100)}%;background:${phaseCol(w.decharge ? 'decharge' : w.phase)}"></div>`).join('');
+  const phases = [...Object.keys(P.phases || PHASES), 'decharge'].map(k => `<div style="--c:${phaseCol(k)}"><b>${k === 'decharge' ? 'Décharge' : esc(phaseName(k))}</b><em>${esc(phaseInfo(k)[0])}</em><p>${esc(phaseInfo(k)[1])}</p></div>`).join('');
   const weeks = P.semaines.map(effWeek).map(w => {
     const ss = pl.filter(s => s.week === w.numero).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.i - b.i);
     const key = w.decharge ? 'decharge' : w.phase;
-    return `<div class="week"><div class="wh"><b>Semaine ${w.numero}${w.debut ? `<small style="font-weight:400;opacity:.6;margin-left:8px;white-space:nowrap">${(() => { const a = parseISO(w.debut), z = parseISO(w.debut); z.setDate(z.getDate() + 6); return a.getDate() + (a.getMonth() !== z.getMonth() ? ' ' + MOIS[a.getMonth()] : '') + ' au ' + z.getDate() + ' ' + MOIS[z.getMonth()]; })()}</small>` : ''}</b><span class="ph" style="color:${PHASE_COL[key]}">${w.decharge ? 'Décharge' : PHASES[w.phase]}${!w.decharge && w.reps_en_reserve != null ? `, ${w.reps_en_reserve === 0 ? 'échec' : w.reps_en_reserve + ' en réserve'}` : ''}</span></div>
-      <div class="chips">${ss.map(s => { const d = parseISO(s.date); return `<button class="chip ${s.statut || ''} ${s.date === t ? 'today' : ''}" style="--c:${PHASE_COL[key]}" data-a="plan" data-v="${s.i}"><span class="d">${JOURS[d.getDay()].slice(0, 3)}. ${d.getDate()} ${MOIS[d.getMonth()]}</span><b>${esc(P.seances[s.seance].nom)}</b>${s.statut === 'faite' ? 'faite' : s.statut === 'sautee' ? 'sautée' : s.deplacee ? 'déplacée' : `<span class="du">≈ ${fmtDur(estSession(s))}</span>`}</button>`; }).join('')}</div></div>`;
+    return `<div class="week"><div class="wh"><b>Semaine ${w.numero}${w.debut ? `<small style="font-weight:400;opacity:.6;margin-left:8px;white-space:nowrap">${(() => { const a = parseISO(w.debut), z = parseISO(w.debut); z.setDate(z.getDate() + 6); return a.getDate() + (a.getMonth() !== z.getMonth() ? ' ' + MOIS[a.getMonth()] : '') + ' au ' + z.getDate() + ' ' + MOIS[z.getMonth()]; })()}</small>` : ''}</b><span class="ph" style="color:${phaseCol(key)}">${w.decharge ? 'Décharge' : esc(phaseName(w.phase))}${!w.decharge && w.reps_en_reserve != null ? `, ${w.reps_en_reserve === 0 ? 'échec' : w.reps_en_reserve + ' en réserve'}` : ''}</span></div>
+      <div class="chips">${ss.map(s => { const d = parseISO(s.date); return `<button class="chip ${s.statut || ''} ${s.date === t ? 'today' : ''}" style="--c:${phaseCol(key)}" data-a="plan" data-v="${s.i}"><span class="d">${JOURS[d.getDay()].slice(0, 3)}. ${d.getDate()} ${MOIS[d.getMonth()]}</span><b>${esc(P.seances[s.seance].nom)}</b>${s.statut === 'faite' ? 'faite' : s.statut === 'sautee' ? 'sautée' : s.deplacee ? 'déplacée' : `<span class="du">≈ ${fmtDur(estSession(s))}</span>`}</button>`; }).join('')}</div></div>`;
   }).join('');
   return `<h1>Cycle</h1><p class="muted">Du ${fmtDate(P.meta.debut, true)} au ${fmtDate(P.meta.fin, true)}, lundi, mercredi, jeudi et samedi.</p>
     <h2>Intensité semaine par semaine</h2>
@@ -1339,7 +1626,7 @@ function renderProgres() {
   const maxT = Math.max(1, ...Object.values(ton));
   const bars = P.semaines.map(w => {
     const v = ton[w.numero] || 0, h = Math.round(100 * v / maxT);
-    return `<g><rect x="${(w.numero - 1) * 28 + 4}" y="${110 - h}" width="20" height="${Math.max(h, 1)}" rx="3" fill="${PHASE_COL[w.decharge ? 'decharge' : w.phase]}"/><text x="${(w.numero - 1) * 28 + 14}" y="128" text-anchor="middle">${w.numero}</text></g>`;
+    return `<g><rect x="${(w.numero - 1) * 28 + 4}" y="${110 - h}" width="20" height="${Math.max(h, 1)}" rx="3" fill="${phaseCol(w.decharge ? 'decharge' : w.phase)}"/><text x="${(w.numero - 1) * 28 + 14}" y="128" text-anchor="middle">${w.numero}</text></g>`;
   }).join('');
   const ids = [...new Set(H.series.filter(r => r.type === 'normale').map(r => r.exercice_id))];
   const byGrp = {};
@@ -1353,6 +1640,7 @@ function renderProgres() {
     ${weekPoint(new Date().getDay() === 0 || curWeekObj().numero === 1 ? curWeekObj() : P.semaines[curWeekObj().numero - 2])}
     <div class="kpis" style="margin-top:12px"><div><b>${done}<span class="muted" style="font-size:18px"> / ${seq().length}</span></b><span>séances faites</span></div><div><b>${H.series.length}</b><span>séries enregistrées</span></div><div><b>${fmtNum(Math.round(totalTon / 100) / 10)} t</b><span>soulevées au total</span></div><div><b>${prCount()}</b><span>records battus</span></div></div>
     ${weekMuscles()}
+    ${condSection()}
     ${poidsSection()}
     ${pasSection()}
     <h2>Tonnage par semaine</h2>
@@ -1362,11 +1650,25 @@ function renderProgres() {
     <p class="muted small">Le chiffre est votre 1RM estimé : la charge que vous pourriez soulever une seule fois, calculée à partir de vos séries (formule d’Epley). Il permet de comparer une série à 5 reps et une série à 10 reps sur la même échelle. Touchez un exercice pour le détail.</p>
     ${ids.length ? list : '<p class="muted">Rien d’enregistré pour l’instant.</p>'}`;
 }
+/* ---------- Conditionnement : bilan ---------- */
+function condSection() {
+  if (!P.blocs) return '';
+  const ids = Object.keys(P.blocs).filter(id => blocRows(id).length);
+  const { a, z } = weekBounds(), wk = H.series.filter(r => isBlocRow(r) && r.date >= a && r.date <= z);
+  const minC = Math.round(wk.filter(r => r.type === 'cardio').reduce((t, r) => t + (r.duree_s || 0), 0) / 60), nW = wk.filter(r => r.type === 'wod').length;
+  const rows = ids.map(id => { const b = P.blocs[id], rs = blocRows(id), l = rs[rs.length - 1];
+    const same = rs.filter(r => r.reps_max === blocPrevu(b) && !r.decharge), best = same.length ? same.reduce((m, r) => scoreVal(r, b) > scoreVal(m, b) ? r : m) : null;
+    return `<tr><td>${esc(b.nom)}<br><span class="muted small">${rs.length} fois, dernière le ${fmtDate(l.date)}</span></td><td class="r">${esc(scoreTxt(l, b))}${best && best !== l && b.format !== 'cardio' ? `<br><span class="muted small">meilleur : ${esc(scoreTxt(best, b))}</span>` : ''}</td></tr>`; }).join('');
+  return `<h2>Cardio et WOD</h2><p class="muted small">Finishers, WOD du samedi et zone 2. Le WOD de référence se refait en fin de bloc pour mesurer le souffle gagné.</p>
+    <div class="kpis"><div><b>${minC} min</b><span>de zone 2 cette semaine</span></div><div><b>${nW}</b><span>finisher${nW > 1 ? 's' : ''} et WOD cette semaine</span></div></div>
+    ${rows ? `<table style="margin-top:10px">${rows}</table>` : '<p class="muted small">Rien d’enregistré pour l’instant.</p>'}`;
+}
+
 /* ---------- Pas quotidiens ---------- */
 const fmtInt = n => Math.round(n).toLocaleString('fr-FR');
 const pasAvg = (from, to) => { const r = H.pas.filter(p => p.date >= from && p.date <= to && p.pas > 0); return r.length ? Math.round(r.reduce((a, p) => a + p.pas, 0) / r.length) : null; };
 function pasSection() {
-  const head = `<h2>Pas quotidiens</h2><p class="muted small">Cible : 8 000 à 10 000 pas par jour. En prise de masse sèche, l’activité du quotidien limite le gras sans gêner la récupération.</p>`;
+  const head = `<h2>Pas quotidiens</h2><p class="muted small">Cible : 8 000 à 10 000 pas par jour. ${isSeche() ? 'En sèche, la marche augmente la dépense sans gêner la récupération de la muscu.' : 'En prise de masse sèche, l’activité du quotidien limite le gras sans gêner la récupération.'}</p>`;
   if (scriptV < 5) return head + '<p class="muted small">Pour activer le suivi des pas, mets à jour le script Google (voir Réglages, étape 1).</p>';
   const t = todayISO(), days = Array.from({ length: 14 }, (_, k) => addDays(t, k - 13));
   const by = {}; H.pas.forEach(p => { by[p.date] = p.pas; });
@@ -1392,21 +1694,27 @@ function weekPoint(w) {
   const pz = H.poids.filter(p => p.poids_kg > 0), wAvg = (x, y) => { const r = pz.filter(p => p.date >= x && p.date <= y); return r.length ? r.reduce((s2, p) => s2 + p.poids_kg, 0) / r.length : null; };
   const pw = wAvg(a, z), pw0 = prevW ? wAvg(prevW.debut, addDays(prevW.debut, 6)) : null, nPes = pz.filter(p => p.date >= a && p.date <= z).length;
   const steps = pasAvg(a, z);
+  const condMin = Math.round(H.series.filter(r => isBlocRow(r) && r.date >= a && r.date <= z).reduce((t, r) => t + (r.duree_s || 0), 0) / 60);
   const fails = sets.filter(r => r.rpe >= 10).length;
   const next = P.semaines[w.numero] ? effWeek(P.semaines[w.numero]) : null;
   const tips = [];
+  if (P.zone2_maison && todayISO() > z && !H.series.some(r => r.exercice_id === P.zone2_maison && r.date >= a && r.date <= z)) tips.push('Zone 2 à la maison non faite cette semaine : c’est elle qui reconstruit le souffle, cale-la un jour sans salle.');
   if (planned - done >= 2 && todayISO() > z) tips.push(`${planned - done} séances manquées. Si ça se répète, dis-le moi : on peut passer certaines semaines à 3 séances plutôt que d’en sauter.`);
   if (!W.decharge && (W.reps_en_reserve ?? 0) >= 2 && fails >= 3) tips.push(`${fails} séries à l’échec alors que la semaine demandait ${W.reps_en_reserve} reps en réserve. Garde de la marge : c’est ce qui permet de progresser la semaine suivante.`);
   if (nPes < 2) tips.push('Moins de 2 pesées cette semaine : pèse-toi 3 matins, à jeun, pour que la tendance soit fiable.');
-  else if (pw != null && pw0 != null) { const dlt = pw - pw0; if (dlt > 0.6) tips.push(`Poids moyen +${fmtNum(Math.round(dlt * 10) / 10)} kg sur la semaine : c’est plus rapide que la cible (+0,25 à +0,5 kg). Surveille les excès.`); else if (dlt < 0.1) tips.push('Poids stable ou en baisse : pour une prise de masse, il faut un léger surplus. Ajoute une collation.'); }
+  else if (pw != null && pw0 != null) {
+    const dlt = pw - pw0, dt1 = fmtNum(Math.round(dlt * 10) / 10);
+    if (isSeche()) { if (dlt < -1) tips.push(`Poids moyen ${dt1} kg sur la semaine : plus rapide que la cible (−0,5 à −0,7 kg). Remets 150 kcal par jour pour protéger le muscle.`); else if (dlt > -0.2) tips.push(`Poids moyen ${dlt >= 0 ? '+' : ''}${dt1} kg sur la semaine : le déficit est trop faible. Retire 150 à 200 kcal par jour, sans toucher aux protéines.`); }
+    else if (dlt > 0.6) tips.push(`Poids moyen +${dt1} kg sur la semaine : c’est plus rapide que la cible (+0,25 à +0,5 kg). Surveille les excès.`); else if (dlt < 0.1) tips.push('Poids stable ou en baisse : pour une prise de masse, il faut un léger surplus. Ajoute une collation.');
+  }
   if (steps != null && steps < 7000) tips.push(`${fmtInt(steps)} pas par jour en moyenne : vise 8 000, une marche de 20 minutes suffit.`);
   if (prs) tips.push(`${prs} record${prs > 1 ? 's' : ''} battu${prs > 1 ? 's' : ''} cette semaine. Bien joué.`);
-  if (next) tips.push(next.decharge ? 'Semaine prochaine : décharge. Charges à −10 %, moitié des séries, rien à l’échec.' : `Semaine prochaine : ${PHASES[next.phase].toLowerCase()}, ${next.reps_en_reserve === 0 ? 'dernière série à l’échec sur machines' : next.reps_en_reserve + (next.reps_en_reserve > 1 ? ' reps' : ' rep') + ' en réserve'}.`);
+  if (next) tips.push(next.decharge ? 'Semaine prochaine : décharge. Charges à −10 %, moitié des séries, rien à l’échec.' : `Semaine prochaine : ${phaseName(next.phase).toLowerCase()}, ${next.reps_en_reserve === 0 ? 'dernière série à l’échec sur machines' : next.reps_en_reserve + (next.reps_en_reserve > 1 ? ' reps' : ' rep') + ' en réserve'}.`);
   const dt = ton0 ? Math.round((ton / ton0 - 1) * 100) : null;
   return `<div class="point"><h3>Point de la semaine ${w.numero}</h3><div class="k">
     <span>Séances <b>${done} / ${planned}</b></span><span>Séries <b>${sets.length}</b></span>
     <span>Tonnage <b>${fmtNum(Math.round(ton / 100) / 10)} t</b>${dt != null && ton ? ` <span class="dl ${dt >= 0 ? 'up' : 'down'}">${dt >= 0 ? '+' : ''}${dt} %</span>` : ''}</span><span>Records <b>${prs}</b></span>
-    <span>Poids moyen <b>${pw != null ? fmtNum(Math.round(pw * 10) / 10) + ' kg' : '–'}</b></span><span>Pas / jour <b>${steps != null ? fmtInt(steps) : '–'}</b></span></div>
+    <span>Poids moyen <b>${pw != null ? fmtNum(Math.round(pw * 10) / 10) + ' kg' : '–'}</b></span><span>Pas / jour <b>${steps != null ? fmtInt(steps) : '–'}</b></span>${P.blocs ? `<span>Cardio et WOD <b>${condMin} min</b></span>` : ''}</div>
     ${tips.slice(0, 3).map(t => `<p class="tip">${esc(t)}</p>`).join('')}</div>`;
 }
 const curWeekObj = () => { const t = todayISO(); return [...P.semaines].reverse().find(x => x.debut <= t) || P.semaines[0]; };
@@ -1440,14 +1748,16 @@ function journal() {
 function renderJournal() {
   const J = journal();
   return `<button class="link" data-a="back">Retour</button><h1>Journal</h1><p class="muted small">Toutes tes séances, de la plus récente à la plus ancienne. Touche une séance pour le détail.</p>
-    ${J.length ? J.map(j => { const ton = j.rs.reduce((t, r) => t + L(r) * r.reps, 0), min = Math.round((j.t1 - j.t0) / 60000) + 5;
-      return `<button class="jr" data-a="jsess" data-v="${j.i}"><span><b>${esc(P.seances[j.seance] ? P.seances[j.seance].nom : j.seance)}</b><br><span class="m">${fmtDate(j.date, true)}, ${(n => n + (n > 1 ? " séries" : " série"))(j.rs.filter(r => r.type === "normale").length)}, ${fmtNum(Math.round(ton))} kg</span></span><span class="m">≈ ${fmtDur(min * 60)}</span></button>`; }).join('') : '<p class="muted">Aucune séance enregistrée.</p>'}`;
+    ${J.length ? J.map(j => { const ton = j.rs.reduce((t, r) => t + L(r) * r.reps, 0), cond = j.rs.filter(isBlocRow), onlyC = cond.length === j.rs.length;
+      const min = onlyC ? Math.round(cond.reduce((t, r) => t + (r.duree_s || 0), 0) / 60) : Math.round((j.t1 - j.t0) / 60000) + 5;
+      const det = onlyC ? cond.map(r => scoreTxt(r)).join(', ') : `${(n => n + (n > 1 ? " séries" : " série"))(j.rs.filter(r => r.type === "normale").length)}, ${fmtNum(Math.round(ton))} kg${cond.length ? ', ' + cond.length + ' bloc' + (cond.length > 1 ? 's' : '') + ' cardio' : ''}`;
+      return `<button class="jr" data-a="jsess" data-v="${j.i}"><span><b>${esc(seanceNom(j.seance))}</b><br><span class="m">${fmtDate(j.date, true)}, ${esc(det)}</span></span><span class="m">≈ ${onlyC ? min + ' min' : fmtDur(min * 60)}</span></button>`; }).join('') : '<p class="muted">Aucune séance enregistrée.</p>'}`;
 }
 function renderJSession(i) {
   const j = journal().find(x => x.i === i); if (!j) return renderJournal();
   const ex = [...new Set(j.rs.sort((a, b) => a.ordre - b.ordre || a.horodatage - b.horodatage).map(r => r.exercice_id))];
   const ton = j.rs.reduce((t, r) => t + L(r) * r.reps, 0);
-  return `<button class="link" data-a="sub" data-v="journal">Retour au journal</button><h1>${esc(P.seances[j.seance] ? P.seances[j.seance].nom : j.seance)}</h1>
+  return `<button class="link" data-a="sub" data-v="journal">Retour au journal</button><h1>${esc(seanceNom(j.seance))}</h1>
     <p class="muted">${fmtDate(j.date, true)}, environ ${fmtDur((j.t1 - j.t0) / 1000 + 300)}, ${fmtNum(Math.round(ton))} kg soulevés</p>
     <ul class="plan">${ex.map(id => `<li><div class="t"><div class="name">${esc(EX(id).nom)}</div><div>${j.rs.filter(r => r.exercice_id === id).map(setChip).join('')}</div></div></li>`).join('')}</ul>
     <p class="muted small" style="margin-top:12px">Touche une série pour la corriger ou la supprimer.</p>`;
@@ -1491,18 +1801,21 @@ function poidsRate() {
 }
 function poidsSection() {
   const pts = [...H.poids].filter(p => p.poids_kg > 0).sort((a, b) => a.date < b.date ? -1 : 1);
-  const head = `<h2>Poids de corps</h2><p class="muted small">Pour une prise de masse sèche, vise +0,25 à +0,5 kg par semaine. Plus vite, tu stockes du gras ; plus lent, tu ne construis presque rien. Pèse-toi le matin à jeun, idéalement 2 à 3 fois par semaine.</p>`;
+  const [lo, hi] = [...cibleKg()].sort((a, b) => a - b), fk = x => (x > 0 ? '+' : '−') + fmtNum(Math.abs(x));
+  const head = `<h2>Poids de corps</h2><p class="muted small">${isSeche() ? `Pour cette sèche, vise ${fk(hi)} à ${fk(lo)} kg par semaine. Plus vite, tu risques de perdre du muscle ; plus lent, le déficit est trop faible.` : `Pour une prise de masse sèche, vise ${fk(lo)} à ${fk(hi)} kg par semaine. Plus vite, tu stockes du gras ; plus lent, tu ne construis presque rien.`} Pèse-toi le matin à jeun, idéalement 2 à 3 fois par semaine.</p>`;
   if (scriptV < 2) return head + '<p class="muted small">Pour activer le suivi du poids, mets à jour le script Google (voir Réglages, étape 1).</p>';
   const lastP = pts[pts.length - 1], k = poidsRate();
   let status = '';
   if (k !== null) {
     const r = Math.round(k * 100) / 100;
-    status = k > 0.5 ? `<b class="ko">Trop rapide</b>` : k >= 0.25 ? `<b class="ok">Dans la cible</b>` : `<b style="color:var(--yellow)">Trop lent</b>`;
+    const fast = isSeche() ? k < lo : k > hi, slow = isSeche() ? k > hi : k < lo;
+    status = fast ? `<b class="ko">Trop rapide</b>` : slow ? `<b style="color:var(--yellow)">Trop lent</b>` : `<b class="ok">Dans la cible</b>`;
     status = `<div><b>${r > 0 ? '+' : ''}${fmtNum(r)} kg</b><span>par semaine (4 dernières semaines), ${status}</span></div>`;
   }
-  const band = pts.length >= 2 ? (() => { const d0 = pts[0].date, w0 = pts[0].poids_kg, dl = pts[pts.length - 1].date, wk = (parseISO(dl) - parseISO(d0)) / (7 * 864e5); return [{ x: d0, lo: w0, hi: w0 }, { x: dl, lo: w0 + 0.25 * wk, hi: w0 + 0.5 * wk }]; })() : null;
+  const p0 = pts.find(p => p.date >= P.meta.debut) || pts[0];
+  const band = pts.length >= 2 && p0 !== pts[pts.length - 1] ? (() => { const d0 = p0.date, w0 = p0.poids_kg, dl = pts[pts.length - 1].date, wk = (parseISO(dl) - parseISO(d0)) / (7 * 864e5); return [{ x: d0, lo: w0, hi: w0 }, { x: dl, lo: w0 + lo * wk, hi: w0 + hi * wk }]; })() : null;
   return head + `${lastP ? `<div class="kpis"><div><b>${fmtNum(lastP.poids_kg)} kg</b><span>dernière pesée, ${fmtDate(lastP.date)}</span></div>${status || '<div><b>–</b><span>rythme calculé après une semaine de pesées</span></div>'}</div>` : ''}
-    ${pts.length >= 2 ? `<div class="card" style="margin-top:10px"><p class="muted small" style="margin:0 0 6px">Zone verte : la cible de +0,25 à +0,5 kg par semaine depuis ta première pesée. Fie-toi à la moyenne sur 7 jours, pas à la pesée du jour.</p>${timeChart('poids', [{ name: 'Pesées', color: 'var(--muted)', dash: true, pts: pts.map(p => ({ x: p.date, y: p.poids_kg })) }, { name: 'Moyenne 7 jours', color: 'var(--orange)', pts: smooth7(pts) }], { band, dec: true, minPad: 0.5, label: 'Évolution du poids de corps' })}</div>` : ''}
+    ${pts.length >= 2 ? `<div class="card" style="margin-top:10px"><p class="muted small" style="margin:0 0 6px">Zone verte : la cible de ${fk(lo)} à ${fk(hi)} kg par semaine depuis ta première pesée du bloc. Fie-toi à la moyenne sur 7 jours, pas à la pesée du jour.</p>${timeChart('poids', [{ name: 'Pesées', color: 'var(--muted)', dash: true, pts: pts.map(p => ({ x: p.date, y: p.poids_kg })) }, { name: 'Moyenne 7 jours', color: 'var(--orange)', pts: smooth7(pts) }], { band, dec: true, minPad: 0.5, label: 'Évolution du poids de corps' })}</div>` : ''}
     <div style="margin-top:12px"><button class="btn small ghost" data-a="poids-open">Ajouter une pesée</button></div>
     ${pts.length ? `<details style="margin-top:10px"><summary class="muted small">Pesées enregistrées</summary>${[...pts].reverse().slice(0, 12).map(p => `<div class="pz"><span>${fmtDate(p.date, true)}</span><span><b>${fmtNum(p.poids_kg)} kg</b> <button class="link" data-a="poids-del" data-v="${p.id}">Supprimer</button></span></div>`).join('')}</details>` : ''}`;
 }
@@ -1545,7 +1858,7 @@ function renderSub() {
   if (sub.type === 'jsess') return renderJSession(sub.i);
   if (sub.type === 'plan') {
     const s = plan()[sub.i];
-    return `<button class="link" data-a="back">Retour</button><span class="phase-tag" style="display:block;color:${PHASE_COL[phaseKey(s)]}">Semaine ${s.week}, ${phaseLabel(s).toLowerCase()}</span><h1>${esc(P.seances[s.seance].nom)}</h1><p class="muted">${fmtDate(s.date, true)}${s.deplacee ? ` (prévue ${fmtDate(s.dateSlot, true)})` : ''}${s.statut ? ', ' + (s.statut === 'faite' ? 'faite' : 'sautée') : `, environ ${fmtDur(estSession(s))}`}</p>${!s.statut && !(A && A.i === s.i) ? `<div style="margin:8px 0 14px"><button class="btn small ghost" data-a="move-ask" data-v="${s.i}">Changer de jour</button></div>` : ''}${s.statut ? `<div style="margin:8px 0 14px"><button class="btn small ghost" data-a="cancel-ask" data-v="${s.i}">${s.statut === 'faite' ? 'Annuler : remettre à faire' : 'Ne plus la sauter : remettre à faire'}</button></div>` : ''}<div class="stripe" style="background:${PHASE_COL[phaseKey(s)]}"></div>${planList(s, false)}`;
+    return `<button class="link" data-a="back">Retour</button><span class="phase-tag" style="display:block;color:${phaseCol(phaseKey(s))}">Semaine ${s.week}, ${phaseLabel(s).toLowerCase()}</span><h1>${esc(P.seances[s.seance].nom)}</h1><p class="muted">${fmtDate(s.date, true)}${s.deplacee ? ` (prévue ${fmtDate(s.dateSlot, true)})` : ''}${s.statut ? ', ' + (s.statut === 'faite' ? 'faite' : 'sautée') : `, environ ${fmtDur(estSession(s))}`}</p>${!s.statut && !(A && A.i === s.i) ? `<div style="margin:8px 0 14px"><button class="btn small ghost" data-a="move-ask" data-v="${s.i}">Changer de jour</button></div>` : ''}${s.statut ? `<div style="margin:8px 0 14px"><button class="btn small ghost" data-a="cancel-ask" data-v="${s.i}">${s.statut === 'faite' ? 'Annuler : remettre à faire' : 'Ne plus la sauter : remettre à faire'}</button></div>` : ''}<div class="stripe" style="background:${phaseCol(phaseKey(s))}"></div>${planList(s, false)}`;
   }
   return '';
 }
@@ -1560,7 +1873,8 @@ function renderChronos() {
     <button data-a="tool" data-v="tabata"><b>Tabata</b><span class="muted">Effort et repos en boucle</span></button>
     <button data-a="tool" data-v="emom"><b>EMOM</b><span class="muted">Un départ chaque minute</span></button>
     <button data-a="tool" data-v="minuteur"><b>Minuteur</b><span class="muted">Compte à rebours</span></button>
-    <button data-a="tool" data-v="chrono"><b>Chronomètre</b><span class="muted">Temps écoulé</span></button></div>`;
+    <button data-a="tool" data-v="chrono"><b>Chronomètre</b><span class="muted">Temps écoulé</span></button>
+    ${z2Def() && !A ? `<button data-a="z-start"><b>Zone 2</b><span class="muted">Séance à la maison, enregistrée</span></button>` : ''}</div>`;
   const back = `<button class="link" data-a="tool-exit">Retour</button>`;
   if (T.mode === 'chrono') {
     const el = (T.sw.acc + (T.sw.running ? Date.now() - T.sw.start : 0)) / 1000;
@@ -1687,7 +2001,7 @@ function renderModal() {
       <button class="opt" data-a="rep-scope" data-v="always">Pour les prochaines séances<small>Remplace l’exercice à cette place jusqu’à la fin du bloc.</small></button>
       <button class="opt" data-a="modal-close">Annuler</button></div>`;
   } else if (modal.type === 'stop') {
-    const any = A.items.some(it => it.sets.length);
+    const any = A.items.some(it => it.sets.length) || H.series.some(r => r.index_seance === A.i);
     inner = `<h3>Arrêter la séance ?</h3><p class="muted">${any ? 'Les séries déjà validées sont enregistrées et la séance sera marquée comme faite.' : 'Aucune série validée, la séance restera à faire.'}</p>
       <div class="opts"><button class="opt" data-a="stop-ok">Arrêter${any ? '<small>Garde les séries et marque la séance comme faite.</small>' : ''}</button>
       ${any ? `<button class="opt" data-a="cancel-ask" data-v="${A.i}" style="color:var(--red)">Annuler la séance<small>Lancée par erreur : supprime les séries validées, la séance redevient à faire à sa date prévue.</small></button>` : ''}
@@ -1846,8 +2160,24 @@ const ACT = {
   stop() { modal = { type: 'stop' }; render(); },
   'cancel-ask'(d) { modal = { type: 'cancel', i: +d.v }; render(); },
   'cancel-ok'() { const s = plan()[modal.i]; cancelSession(modal.i); modal = null; sub = null; view = 'today'; navOpen = false; toast('Séance annulée', `${P.seances[s.seance].nom} est de nouveau à faire.`); render(); },
-  'stop-ok'() { modal = null; if (A.items.some(it => it.sets.length)) finishSession(); else closeSession(); },
+  'stop-ok'() { modal = null; if (A.items.some(it => it.sets.length) || H.series.some(r => r.index_seance === A.i)) finishSession(); else closeSession(); },
   close() { closeSession(); },
+  /* Conditionnement (data-c : A = séance, Z = zone 2 maison) */
+  'b-go'(d) { const b = BC(d); blocGo(b); BS(d); render(); },
+  'b-mach'(d) { BC(d).machine = d.v; BS(d); render(); },
+  'b-pause'(d) { const b = BC(d); if (b.paused != null) { b.end = Date.now() + b.paused * 1000; b.paused = null; } else b.paused = Math.max(0, (b.end - Date.now()) / 1000); BS(d); render(); },
+  'b-end'(d) { const b = BC(d); if (b.idx < 1) { b.st = 'intro'; b.paused = null; } else blocToScore(b, true); BS(d); render(); },
+  'b-tour'(d) { const b = BC(d); b.tours = Math.max(0, b.tours + +d.v); if (+d.v > 0) beep(true); BS(d); render(); },
+  'b-sc'(d) { const b = BC(d), k = d.k; b.sc[k] = Math.max(0, (b.sc[k] || 0) + +d.v); if (k === 'main' && b.def.format === 'emom') b.sc.main = Math.min(b.def.duree_min, b.sc.main); if (k === 'main' && b.def.format === 'intervalles') b.sc.main = Math.min(b.def.tours, b.sc.main); BS(d); render(); },
+  'b-rpe'(d) { const b = BC(d); b.sc.rpe = b.sc.rpe === +d.v ? null : +d.v; BS(d); render(); },
+  'b-save'(d) {
+    if (d.c === 'Z') { const r = blocSave(Z.b, Z.meta); Z.done = `${Z.b.def.nom}${Z.b.machine ? ' au ' + Z.b.machine.toLowerCase() : ''} : ${scoreTxt(r, Z.b.def)}`; Z.b = null; saveZ(); releaseWake(); render(); return; }
+    const s = curS(); blocSave(A.b, { index_seance: s.i, semaine: s.week, phase: s.phase, seance: s.seance, decharge: s.decharge }); nextBloc();
+  },
+  'b-skip'() { nextBloc(); },
+  'z-start'() { if (A) return; startZ2(); },
+  'z-quit'() { Z = null; saveZ(); releaseWake(); render(); },
+  'z-close'() { Z = null; saveZ(); releaseWake(); render(); },
   /* Chronos */
   tool(d) { T.mode = d.v; T.segs = []; T.idx = 0; render(); },
   'tool-exit'() { T.running = false; T.paused = null; T.sw.running = false; T.mode = null; render(); },
@@ -1882,7 +2212,7 @@ const ACT = {
     const f = document.getElementById('p-file').files[0];
     if (!f) { toast('Aucun fichier', 'Choisissez d’abord programme.json.'); return; }
     let pj; try { pj = JSON.parse(await f.text()); if (!pj.semaines || !pj.seances || !pj.exercices) throw 0; } catch { toast('Fichier refusé', 'Ce n’est pas un programme valide.'); return; }
-    try { await api('setProgramme', { json: JSON.stringify(pj) }); P = pj; LS.set('programme', P); seqCache = null; toast('Programme chargé', pj.meta.titre); render(); }
+    try { await api('setProgramme', { json: JSON.stringify(pj) }); P = pj; LS.set('programme', P); seqCache = null; rebloc(); paceCache = null; saveH(); missedDismissed = false; toast('Programme chargé', pj.meta.titre); render(); }
     catch (e) { toast('Chargement impossible', e.message); }
   },
   manual() {
@@ -1938,7 +2268,7 @@ async function checkVersion() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     tick(); flush(); checkVersion();
-    if ((A && A.step !== 'done') || T.running || T.sw.running) requestWake();
+    if ((A && A.step !== 'done') || (Z && !Z.done) || T.running || T.sw.running) requestWake();
   }
 });
 // Supprime tout ancien service worker (ancienne version de l'app dans le même dépôt)
