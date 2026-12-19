@@ -487,6 +487,7 @@ async function refresh() {
     for (const q of Q) applyOp(q);
     rebloc(); paceCache = null;
     saveH();
+    chainProgramme();
     if (modal && modal.type === 'missed') { const m = firstMissed(); if (m) modal.i = m.i; else modal = null; }
     net = { ok: true, msg: '', tested: true };
   } catch (e) { net = { ok: false, msg: e.message }; }
@@ -974,7 +975,16 @@ function finishSession() {
   H.seances.push(row); saveH(); enqueue('addSeance', row);
   A.step = 'done'; A.endedAt = Date.now(); A.timer = null; saveA(); render();
 }
-function closeSession() { A = null; saveA(); releaseWake(); render(); }
+function closeSession() { A = null; saveA(); releaseWake(); chainProgramme(); render(); }
+/* Enchaînement automatique : un programme peut porter le bloc suivant (P.suivant).
+   Le jour de son début, l'app bascule dessus toute seule et l'enregistre dans le Sheet. */
+function chainProgramme() {
+  if (!P || !P.suivant || !P.suivant.meta || todayISO() < P.suivant.meta.debut || (A && A.step !== 'done')) return false;
+  P = P.suivant; LS.set('programme', P); seqCache = null; rebloc(); paceCache = null; saveH(); missedDismissed = false;
+  if (cfg.url) api('setProgramme', { json: JSON.stringify(P) }).catch(() => {});
+  toast('Nouveau bloc', P.meta.titre);
+  return true;
+}
 
 /* ---------- Conditionnement : finishers, WOD, zone 2 ----------
    Un bloc se déroule en 3 temps : présentation, chrono automatique, score.
@@ -2276,6 +2286,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().the
 if ('caches' in window) caches.keys().then(ks => ks.forEach(k => caches.delete(k))).catch(() => {});
 
 if (A && A.step !== 'done') requestWake();
+chainProgramme();
 render();
 checkVersion();
 refresh();
