@@ -351,7 +351,7 @@ summary{font:600 21px var(--num);cursor:pointer}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VERSION = '15';
+const APP_VERSION = '16';
 
 /* ---------- Utilitaires ---------- */
 const LS = {
@@ -1559,7 +1559,24 @@ function renderCycle() {
     <div class="timeline">${bars}</div>
     <div class="tl-legend">${P.semaines.map(w => `<span>${w.numero}</span>`).join('')}</div>
     <div class="phases">${phases}</div>
-    <h2>Calendrier</h2><p class="muted small">Touchez une séance pour voir son contenu.</p>${weeks}`;
+    <h2>Calendrier</h2><p class="muted small">Touchez une séance pour voir son contenu.</p>${weeks}${nextBlocHtml()}`;
+}
+/* Aperçu du bloc suivant (programme.suivant), qui démarrera tout seul à sa date de début */
+function nextBlocHtml() {
+  const N = P && P.suivant; if (!N || !N.meta) return '';
+  const col = k => N.phases[k] && N.phases[k].couleur ? `var(--${N.phases[k].couleur})` : 'var(--orange)';
+  const phases = Object.keys(N.phases || {}).map(k => { const ph = N.phases[k];
+    return `<div style="--c:${col(k)}"><b>${esc(ph.nom || k)}</b><em>${ph.semaines ? `Semaines ${ph.semaines[0]} à ${ph.semaines[1]}. ` : ''}${esc(ph.resume || '')}</em><p>${esc(ph.description || '')}</p></div>`; }).join('');
+  const w1 = N.semaines[0], bl = id => N.blocs && N.blocs[id];
+  const days = (w1 ? w1.seances : []).map(x => { const sc = N.seances[x.seance] || {}, d = parseISO(x.date);
+    const ex = (sc.exercices || []).slice(0, 3).map(e => (N.exercices[e.exercice] || { nom: e.exercice }).nom).join(', ');
+    const cond = (sc.blocs || []).map(bl).filter(Boolean).map(b => b.nom).join(' + ');
+    return `<li><div class="t"><div class="name">${JOURS[d.getDay()]} : ${esc(sc.nom || x.seance)}</div><div class="meta">${esc(ex)}${(sc.exercices || []).length > 3 ? '…' : ''}${cond ? `<br>Puis ${esc(cond)}` : ''}</div></div></li>`; }).join('');
+  const z = N.zone2_maison && bl(N.zone2_maison);
+  return `<h2>Bloc suivant : ${esc(N.meta.titre)}</h2>
+    <p class="muted small">Démarre tout seul le ${fmtDate(N.meta.debut, true)}, jusqu’au ${fmtDate(N.meta.fin, true)}. Rien à charger ce jour-là.</p>
+    <div class="phases">${phases}</div>
+    <h2 style="font-size:18px">Une semaine type</h2><ul class="plan">${days}${z ? `<li><div class="t"><div class="name">Un jour libre : ${esc(z.nom)}</div><div class="meta">${esc(z.consigne || '')}</div></div></li>` : ''}</ul>`;
 }
 
 /* Progrès */
@@ -1916,6 +1933,7 @@ function renderSettings() {
       <div style="margin-top:12px"><button class="btn small" data-a="cfg-save">Se connecter</button></div></div>
     <div class="step form"><h2>2. Programme d’entraînement</h2>
       <p class="st ${P ? 'ok' : 'muted'}">${P ? `Chargé : du ${fmtDate(P.meta.debut)} au ${fmtDate(P.meta.fin)}` : 'Pas encore chargé'}</p>
+      ${P && P.suivant && P.suivant.meta ? `<p class="st ok">Bloc suivant prévu : ${esc(P.suivant.meta.titre)}, à partir du ${fmtDate(P.suivant.meta.debut)}</p>` : P ? '<p class="muted small">Aucun bloc suivant prévu.</p>' : ''}
       <p class="muted small">Choisissez le fichier programme.json (envoyez-le-vous par AirDrop ou iCloud Drive). À refaire seulement si on change de programme.</p>
       <label for="p-file">Fichier</label><input id="p-file" type="file" accept="application/json,.json">
       <div style="margin-top:12px"><button class="btn small ghost" data-a="prog-import">Charger le programme</button></div></div>
