@@ -368,7 +368,7 @@ summary{font:600 21px var(--num);cursor:pointer}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VERSION = '18';
+const APP_VERSION = '19';
 
 /* ---------- Utilitaires ---------- */
 const LS = {
@@ -999,7 +999,7 @@ const montreJour = () => P && P.meta.montre ? montreRows().filter(r => r.date ==
 const vfcBasse = m => m.charge_kg <= m.reps * 0.9, fcHaute = m => m.reps_min >= m.reps_max + 5;
 const montreSignes = m => m ? (vfcBasse(m) ? 1 : 0) + (fcHaute(m) ? 1 : 0) : 0;
 function montreLire(t) {
-  const n = String(t || '').split('/').map(x => { const m = x.replace(',', '.').match(/\d+(\.\d+)?/); return m ? Math.round(parseFloat(m[0]) * 10) / 10 : NaN; });
+  const n = (String(t || '').match(/\d+(?:[.,]\d+)?/g) || []).map(x => Math.round(parseFloat(x.replace(',', '.')) * 10) / 10);
   return n.length === 4 && n[0] >= 5 && n[0] <= 250 && n[1] >= 5 && n[1] <= 250 && n[2] >= 30 && n[2] <= 130 && n[3] >= 30 && n[3] <= 130 ? n : null;
 }
 function montreBloc() {
@@ -2266,7 +2266,9 @@ function renderModal() {
   } else if (modal.type === 'rpe') {
     const g = (P.guide || []).find(x => x.id === 'rpe'); inner = `<div class="guide"><h3>${esc(g ? g.titre : 'RPE')}</h3>${g ? guideCorps(g) : ''}</div><div class="opts"><button class="opt" data-a="modal-close">Fermer</button></div>`;
   } else if (modal.type === 'montre') {
-    inner = `<h3>Ta montre</h3><p class="muted small">App Santé, onglet Parcourir, Cœur. Touche la mesure, puis S (semaine) ou 6M : la moyenne est en haut.</p>
+    inner = `<h3>Ta montre</h3>${modal.lu != null ? `<div class="alert">${modal.lu.trim() ? `Texte reçu : « ${esc(modal.lu.slice(0, 160))} ». Il faut 4 nombres : variabilité (5 à 250), deux fois, puis cœur au repos (30 à 130), deux fois.` : 'Rien n’a été copié. Relance « Lire ma montre ».'}</div>` : ''}
+      <label for="mo-txt">Résultat du raccourci</label><input id="mo-txt" type="text" autocomplete="off" placeholder="Appui long ici, puis Coller">
+      <p class="muted small" style="margin-top:14px">Ou à la main. App Santé, onglet Parcourir, Cœur. Touche la mesure, puis S (semaine) ou 6M : la moyenne est en haut.</p>
       ${['Variabilité, moyenne de la semaine (ms)', 'Variabilité, moyenne sur 6 mois (ms)', 'Cœur au repos, moyenne de la semaine (bpm)', 'Cœur au repos, moyenne sur 6 mois (bpm)'].map((l, k) => `<label for="mo-${k}">${l}</label><input id="mo-${k}" type="text" inputmode="decimal">`).join('')}
       <div style="margin-top:14px"><button class="btn" data-a="montre-save">Enregistrer</button></div>`;
   } else if (modal.type === 'mes') {
@@ -2371,12 +2373,14 @@ const ACT = {
   feu(d) { F[d.k] = d.k === 'lieu' ? d.v : +d.v; render(); },
   'montre-go'() { location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent('Logbook Montre'); },
   async 'montre-coller'() {
-    let t = ''; try { t = await navigator.clipboard.readText(); } catch (e) { modal = { type: 'montre' }; render(); return; }
-    const n = montreLire(t); if (!n) { toast('Rien à lire', 'Touche d’abord « Lire ma montre », puis reviens ici.'); return; }
-    montreSave(n); render();
+    let t = ''; try { t = await navigator.clipboard.readText(); } catch (e) { modal = { type: 'montre', lu: null }; render(); return; }
+    const n = montreLire(t); if (!n) { modal = { type: 'montre', lu: t }; render(); return; }
+    montreSave(n); render(); toast('Montre lue', '');
   },
   'montre-main'() { modal = { type: 'montre' }; render(); },
   'montre-save'() {
+    const brut = document.getElementById('mo-txt').value.trim();
+    if (brut) { const b = montreLire(brut); if (!b) { modal = { type: 'montre', lu: brut }; render(); return; } montreSave(b); modal = null; render(); toast('Montre lue', ''); return; }
     const n = montreLire([0, 1, 2, 3].map(k => document.getElementById('mo-' + k).value).join('/')); if (!n) { toast('Il manque un chiffre', 'Remplis les 4 cases, ou ferme : ce n’est pas obligatoire.'); return; }
     montreSave(n); modal = null; render();
   },
