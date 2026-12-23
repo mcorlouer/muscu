@@ -57,6 +57,7 @@ Pour effacer des données de test : Réglages > Repartir de zéro (efface le She
 - Zone 2 à la maison : séance libre (`programme.zone2_maison`), lancée depuis l'écran Séance ou Chronos, enregistrée hors planning.
 - Nouveau programme : les séances du bloc précédent sont reconnues à leur phase et renumérotées dans l'app ; leur historique sert toujours aux charges et aux records. Charger le nouveau programme une fois l'ancien bloc terminé.
 - Options d'un programme (v17), toutes inactives par défaut : `meta.sans_jour_fixe` (séances sans date ; la semaine avance le lundi si 2 séances clés sont faites), `meta.feu_du_jour`, `meta.rpe` (charges pilotées par le RPE, plafonds `charge`, `charge_max`, `depart`), `meta.rappel_mesures`, `guide` (page d'explications), format de bloc `course`, `tirage` au sort, variante `hotel`.
+- `meta.montre` (v18) : lecture facultative de 4 moyennes Apple Watch via le raccourci « Logbook Montre » et le presse-papiers, fréquence cardiaque moyenne des courses.
 - Mesures du corps et état de forme : onglet Series, types `mesure` et `forme`.
 - Fiches exercices : `points`, `erreur`, `video` (identifiant YouTube) ou `video_q` (recherche).
 - `apps-script/Code.gs` n'est pas la dernière version déployée : copier le script depuis le Google Sheet.

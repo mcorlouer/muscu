@@ -368,7 +368,7 @@ summary{font:600 21px var(--num);cursor:pointer}
 <div id="toast"></div>
 <script>
 'use strict';
-const APP_VERSION = '17';
+const APP_VERSION = '18';
 
 /* ---------- Utilitaires ---------- */
 const LS = {
@@ -991,7 +991,33 @@ const normalCount = it => it.sets.filter(x => x.type === 'normale').length;
 
 /* Feu du jour : sommeil, fatigue, douleur, lieu. Rouge = pas de séance. */
 let F = null;
-const feuCode = f => f.s === 2 || f.f === 2 || f.d === 2 ? 'rouge' : f.s === 1 || f.f === 1 || f.d === 1 ? 'orange' : 'vert';
+const feuCode = f => f.s === 2 || f.f === 2 || f.d === 2 ? 'rouge' : f.s === 1 || f.f === 1 || f.d === 1 || montreSignes(montreJour()) === 2 ? 'orange' : 'vert';
+/* Apple Watch : 4 moyennes (variabilité 7 j et 60 j, FC de repos 3 j et 60 j), comparées à elle-même.
+   Deux signes défavorables : vert devient orange. Un seul : simple information. La montre n'améliore jamais le feu. */
+const montreRows = () => (H.mes || []).filter(r => r.exercice_id === 'montre').sort((a, b) => a.horodatage - b.horodatage);
+const montreJour = () => P && P.meta.montre ? montreRows().filter(r => r.date === todayISO()).pop() : null;
+const vfcBasse = m => m.charge_kg <= m.reps * 0.9, fcHaute = m => m.reps_min >= m.reps_max + 5;
+const montreSignes = m => m ? (vfcBasse(m) ? 1 : 0) + (fcHaute(m) ? 1 : 0) : 0;
+function montreLire(t) {
+  const n = String(t || '').split('/').map(x => { const m = x.replace(',', '.').match(/\d+(\.\d+)?/); return m ? Math.round(parseFloat(m[0]) * 10) / 10 : NaN; });
+  return n.length === 4 && n[0] >= 5 && n[0] <= 250 && n[1] >= 5 && n[1] <= 250 && n[2] >= 30 && n[2] <= 130 && n[3] >= 30 && n[3] <= 130 ? n : null;
+}
+function montreBloc() {
+  if (!P.meta.montre) return ''; const m = montreJour(), k = montreSignes(m);
+  if (!m) return `<h2>Ta montre <span class="muted small">facultatif</span></h2><div class="seg" style="grid-template-columns:1fr 1fr"><button data-a="montre-go">1. Lire ma montre</button><button data-a="montre-coller">2. Coller</button></div>
+    <button class="link" data-a="montre-main" style="margin-top:6px">Saisir à la main</button>`;
+  return `<h2>Ta montre</h2><p class="small" style="margin:0"><b>${k === 2 ? 'Récupération en baisse' : k ? 'Un signe à surveiller' : 'Récupération habituelle'}.</b> ${k === 2 ? 'Variabilité plus basse et cœur plus rapide au repos que d’habitude : la séance est allégée.' : k ? (vfcBasse(m) ? 'Variabilité plus basse que d’habitude.' : 'Cœur plus rapide au repos que d’habitude.') + ' Seul, ce signe ne change pas la séance.' : 'Rien à changer.'}<br><span class="muted">Variabilité ${fmtNum(m.charge_kg)} ms (d’habitude ${fmtNum(m.reps)}). Repos ${fmtNum(m.reps_min)} bpm (d’habitude ${fmtNum(m.reps_max)}).</span></p>`;
+}
+function montreSave(n) {
+  montreRows().filter(r => r.date === todayISO()).forEach(r => { enqueue('deleteSerie', { id: r.id }); H.mes = H.mes.filter(x => x.id !== r.id); });
+  addMes('forme', 'montre', n[0], { reps: n[1], reps_min: n[2], reps_max: n[3] });
+}
+function montreSection() {
+  if (!P.meta.montre) return ''; const m = montreRows().pop(), c = (H.mes || []).filter(r => r.exercice_id === 'fcmoy').sort((a, b) => b.horodatage - a.horodatage);
+  if (!m && !c.length) return '';
+  return `<h2>Ta montre</h2>${m ? `<div class="kpis"><div><b>${fmtNum(m.charge_kg)} ms</b><span>variabilité sur 7 jours, d’habitude ${fmtNum(m.reps)}, ${fmtDate(m.date)}</span></div><div><b>${fmtNum(m.reps_min)} bpm</b><span>cœur au repos, d’habitude ${fmtNum(m.reps_max)}</span></div></div>` : ''}
+    ${c.length ? `<p class="muted small" style="margin-top:12px">Tes courses. Même allure avec un cœur plus lent : tu progresses.</p><table>${c.slice(0, 12).map(r => `<tr><td>${fmtDate(r.date)}</td><td>${r.reps_min ? mmss(r.duree_s / (r.reps_min / 1000)) + ' /km' : ''}</td><td class="r"><b>${fmtNum(r.charge_kg)} bpm</b></td></tr>`).join('')}</table>` : ''}`;
+}
 const feuPret = f => f.s != null && f.f != null && f.d != null;
 function addMes(type, exId, val, extra) {
   const w = P ? curWeekObj() : null;
@@ -1008,6 +1034,7 @@ function renderFeu() {
     ${q('f', 'Fatigue', ['En forme', 'Moyenne', 'Épuisée'])}
     ${q('d', 'Douleur', ['Aucune', 'Gêne légère', 'Nette'])}
     ${force ? `<h2>Où ?</h2><div class="seg">${[['maison', 'Maison'], ['dehors', 'Maison et chemin'], ['hotel', 'Hôtel']].map(([k, l]) => `<button class="${F.lieu === k ? 'on' : ''}" data-a="feu" data-k="lieu" data-v="${k}">${l}</button>`).join('')}</div>` : ''}
+    ${montreBloc()}
     ${c ? `<div class="verdict" style="--c:${V[c][0]};margin-top:18px"><b>${V[c][1]}</b>${V[c][2]}</div>
     ${F.d === 2 ? '<p class="small">Si la douleur descend dans la jambe, avec fourmillements ou perte de force, consulte sans attendre.</p>' : ''}
     <div style="margin-top:16px"><button class="btn" data-a="feu-go">${c === 'rouge' ? 'Marche et mobilité' : 'C’est parti'}</button></div>` : ''}</div>`;
@@ -1258,6 +1285,7 @@ function blocSave(b, meta) {
     duree_s: d.format === 'cardio' || d.format === 'course' ? sc.main * 60 : b.elapsed, rpe: sc.rpe, reps_min: (d.format === 'amrap' ? sc.extra : d.format === 'course' ? Math.round((sc.km || 0) * 1000) : sc.cal) || null, reps_max: blocPrevu(d) };
   const prev = blocRows(d.id).filter(x => x.reps_max === r.reps_max && !x.decharge);
   if (d.reference && d.format === 'course' && sc.ref > 0) addMes('mesure', 'ref20', sc.ref);
+  if (d.format === 'course' && sc.fc >= 60) addMes('forme', 'fcmoy', sc.fc, { index_seance: meta.index_seance, duree_s: sc.main * 60, reps_min: Math.round((sc.km || 0) * 1000) });
   const rec = !modeRpe() && d.format !== 'cardio' && d.format !== 'course' && !r.decharge && prev.length && scoreVal(r, d) > Math.max(...prev.map(x => scoreVal(x, d)));
   H.series.push(r); saveH(); enqueue('addSerie', r);
   if (rec) { if (A && meta.index_seance === A.i) A.prs++; toast('Record sur ce WOD', `${d.nom} : ${scoreTxt(r, d)}`); }
@@ -1312,7 +1340,7 @@ function renderBloc(b, top, c) {
   if (d.format === 'amrap') boxes = box('Tours complets', 'main', sc.main, '', [-1, 1]) + box('Reps en plus', 'extra', sc.extra, '', [-1, 1, -5, 5]);
   else if (d.format === 'emom') boxes = box(esc(d.score_label || 'Minutes réussies'), 'main', sc.main, `/ ${d.duree_min}`, [-1, 1]);
   else if (d.format === 'intervalles') boxes = box('Tours faits', 'main', sc.main, `/ ${d.tours}`, [-1, 1]) + box('Calories (total)', 'cal', sc.cal || 0, '', [-5, 5, -10, 10]);
-  else if (d.format === 'course') boxes = box('Minutes', 'main', sc.main, 'min', [-1, 1, -5, 5]) + box('Distance totale', 'km', fmtNum(sc.km || 0), 'km', [-0.1, 0.1, -1, 1]) + (d.reference ? box('Distance des 20 min', 'ref', fmtNum(sc.ref || 0), 'km', [-0.1, 0.1, -1, 1]) : '');
+  else if (d.format === 'course') boxes = box('Minutes', 'main', sc.main, 'min', [-1, 1, -5, 5]) + box('Distance totale', 'km', fmtNum(sc.km || 0), 'km', [-0.1, 0.1, -1, 1]) + (d.reference ? box('Distance des 20 min', 'ref', fmtNum(sc.ref || 0), 'km', [-0.1, 0.1, -1, 1]) : '') + (P.meta.montre ? box('Cœur moyen, vu sur ta montre', 'fc', sc.fc || '–', 'bpm', [-1, 1, -10, 10]) : '');
   else boxes = box('Minutes', 'main', sc.main, 'min', [-1, 1, -5, 5]) + box('Calories', 'cal', sc.cal || 0, '', [-10, 10, -50, 50]);
   return `<div class="act">${top}
     <h1 class="exo-name">${esc(d.nom)} : ton score</h1>
@@ -1901,6 +1929,7 @@ function renderProgres() {
     ${weekMuscles()}
     ${condSection()}
     ${mesuresSection()}
+    ${montreSection()}
     ${poidsSection()}
     ${pasSection()}
     <h2>Tonnage par semaine</h2>
@@ -2178,7 +2207,8 @@ function renderSettings() {
     ${activeReplacements().length ? `<div class="step"><h2>Remplacements permanents</h2><p class="muted small">Exercices remplacés « pour les prochaines séances ».</p><div class="opts">${activeReplacements().map(r => `<button class="opt" data-a="rep-undo" data-s="${r.sid}" data-o="${r.ordre}">${esc(P.seances[r.sid].nom)} : ${esc(EX(r.rempl).nom)}<small>à la place de ${esc(EX(r.initial).nom)}. Toucher pour revenir à l’original.</small></button>`).join('')}</div></div>` : ''}
     <details class="step"><summary><b>iPhone Santé (raccourcis)</b></summary>
       <p class="small"><b>Pas automatiques.</b> Raccourcis > Automatisation > Nouvelle > Heure de la journée, 23:30, chaque jour, exécuter immédiatement. Actions : « Rechercher des échantillons de santé » (type Nombre de pas, date aujourd’hui), « Calculer les statistiques » (Somme), puis « Obtenir le contenu de l’URL » : adresse du script (celle de l’étape 1), méthode POST, corps JSON avec token = ton mot de passe, action = addPas, data = dictionnaire avec pas = la somme.</p>
-      <p class="small"><b>Séance vers Santé.</b> Raccourcis > nouveau raccourci nommé exactement « Logbook Santé » : « Diviser le texte » de l’entrée par le caractère |, puis « Enregistrer l’entraînement » : type Musculation traditionnelle, début = élément 1, durée = élément 2 en minutes. Le bouton « Envoyer à Santé » en fin de séance le lance.</p></details>
+      <p class="small"><b>Séance vers Santé.</b> Raccourcis > nouveau raccourci nommé exactement « Logbook Santé » : « Diviser le texte » de l’entrée par le caractère |, puis « Enregistrer l’entraînement » : type Musculation traditionnelle, début = élément 1, durée = élément 2 en minutes. Le bouton « Envoyer à Santé » en fin de séance le lance.</p>
+      <p class="small"><b>Lire la montre.</b> Raccourci nommé exactement « Logbook Montre ». Quatre fois de suite, « Rechercher des échantillons de santé » puis « Calculer les statistiques » (Moyenne) : 1) Variabilité de la fréquence cardiaque, 7 derniers jours ; 2) la même, 60 derniers jours ; 3) Fréquence cardiaque au repos, 3 derniers jours ; 4) la même, 60 derniers jours. Puis « Texte » avec les 4 moyennes séparées par / et « Copier dans le presse-papiers ».</p></details>
     <div class="step"><h2>Affichage</h2><p class="muted small">Le thème clair est plus lisible dans une salle très éclairée. « Auto » suit le réglage de l’iPhone.</p>
       <div class="seg">${[['dark', 'Sombre'], ['light', 'Clair'], ['auto', 'Auto']].map(([k, l]) => `<button class="${LS.get('theme', 'dark') === k ? 'on' : ''}" data-a="theme" data-v="${k}">${l}</button>`).join('')}</div></div>
     <div class="step"><h2>Vos données</h2>
@@ -2235,6 +2265,10 @@ function renderModal() {
       <div class="opts" style="margin-top:12px"><button class="btn" data-a="pas-save">Enregistrer</button><button class="opt" data-a="modal-close">Annuler</button></div>`;
   } else if (modal.type === 'rpe') {
     const g = (P.guide || []).find(x => x.id === 'rpe'); inner = `<div class="guide"><h3>${esc(g ? g.titre : 'RPE')}</h3>${g ? guideCorps(g) : ''}</div><div class="opts"><button class="opt" data-a="modal-close">Fermer</button></div>`;
+  } else if (modal.type === 'montre') {
+    inner = `<h3>Ta montre</h3><p class="muted small">App Santé, onglet Parcourir, Cœur. Touche la mesure, puis S (semaine) ou 6M : la moyenne est en haut.</p>
+      ${['Variabilité, moyenne de la semaine (ms)', 'Variabilité, moyenne sur 6 mois (ms)', 'Cœur au repos, moyenne de la semaine (bpm)', 'Cœur au repos, moyenne sur 6 mois (bpm)'].map((l, k) => `<label for="mo-${k}">${l}</label><input id="mo-${k}" type="text" inputmode="decimal">`).join('')}
+      <div style="margin-top:14px"><button class="btn" data-a="montre-save">Enregistrer</button></div>`;
   } else if (modal.type === 'mes') {
     inner = `<h3>Mes mesures</h3><p class="muted small">En centimètres. Laisse vide ce que tu n’as pas mesuré.</p>${Object.keys(MES).map(k => { const l = mesPts(k).pop(); return `<label for="mes-${k}">${MES[k][0]}<br><span class="muted small">${MES[k][1]}${l ? `. Dernière : ${fmtNum(l.charge_kg)} cm` : ''}</span></label><input id="mes-${k}" type="text" inputmode="decimal" placeholder="cm" style="margin:4px 0 12px">`; }).join('')}<div class="opts"><button class="btn" data-a="mes-save">Enregistrer</button><button class="opt" data-a="modal-close">Annuler</button></div>`;
   } else if (modal.type === 'tech') {
@@ -2335,6 +2369,17 @@ const ACT = {
   'rpe-aide'() { modal = { type: 'rpe' }; render(); },
   'guide-lu'() { LS.set('guide-lu', P.meta.debut); sub = null; render(); scrollTo(0, 0); },
   feu(d) { F[d.k] = d.k === 'lieu' ? d.v : +d.v; render(); },
+  'montre-go'() { location.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent('Logbook Montre'); },
+  async 'montre-coller'() {
+    let t = ''; try { t = await navigator.clipboard.readText(); } catch (e) { modal = { type: 'montre' }; render(); return; }
+    const n = montreLire(t); if (!n) { toast('Rien à lire', 'Touche d’abord « Lire ma montre », puis reviens ici.'); return; }
+    montreSave(n); render();
+  },
+  'montre-main'() { modal = { type: 'montre' }; render(); },
+  'montre-save'() {
+    const n = montreLire([0, 1, 2, 3].map(k => document.getElementById('mo-' + k).value).join('/')); if (!n) { toast('Il manque un chiffre', 'Remplis les 4 cases, ou ferme : ce n’est pas obligatoire.'); return; }
+    montreSave(n); modal = null; render();
+  },
   'feu-non'() { F = null; render(); },
   'feu-go'() {
     const s = nextSession(), c = feuCode(F), lieu = F.lieu;
@@ -2460,7 +2505,7 @@ const ACT = {
   'b-pause'(d) { const b = BC(d); if (b.paused != null) { b.end = Date.now() + b.paused * 1000; b.paused = null; } else b.paused = Math.max(0, (b.end - Date.now()) / 1000); BS(d); render(); },
   'b-end'(d) { const b = BC(d); if (b.idx < 1) { b.st = 'intro'; b.paused = null; } else blocToScore(b, true); BS(d); render(); },
   'b-tour'(d) { const b = BC(d); b.tours = Math.max(0, b.tours + +d.v); if (+d.v > 0) beep(true); BS(d); render(); },
-  'b-sc'(d) { const b = BC(d), k = d.k; b.sc[k] = Math.max(0, Math.round(((b.sc[k] || 0) + +d.v) * 10) / 10); if (k === 'main' && b.def.format === 'emom') b.sc.main = Math.min(b.def.duree_min, b.sc.main); if (k === 'main' && b.def.format === 'intervalles') b.sc.main = Math.min(b.def.tours, b.sc.main); BS(d); render(); },
+  'b-sc'(d) { const b = BC(d), k = d.k; if (k === 'fc' && !b.sc.fc) b.sc.fc = ((H.mes || []).filter(r => r.exercice_id === 'fcmoy').pop() || { charge_kg: 140 }).charge_kg - +d.v; b.sc[k] = Math.max(0, Math.round(((b.sc[k] || 0) + +d.v) * 10) / 10); if (k === 'main' && b.def.format === 'emom') b.sc.main = Math.min(b.def.duree_min, b.sc.main); if (k === 'main' && b.def.format === 'intervalles') b.sc.main = Math.min(b.def.tours, b.sc.main); BS(d); render(); },
   'b-rpe'(d) { const b = BC(d); b.sc.rpe = b.sc.rpe === +d.v ? null : +d.v; BS(d); render(); },
   'b-save'(d) {
     if (d.c === 'Z') { const r = blocSave(Z.b, Z.meta); Z.done = `${Z.b.def.nom}${Z.b.machine ? ' au ' + Z.b.machine.toLowerCase() : ''} : ${scoreTxt(r, Z.b.def)}`; Z.b = null; saveZ(); releaseWake(); render(); return; }
